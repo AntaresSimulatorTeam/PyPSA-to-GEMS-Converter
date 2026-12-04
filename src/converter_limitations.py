@@ -32,6 +32,9 @@ from pypsa import Network
 # Child of the converter's logger (CONVERTER_LOGGER_NAME in src/pypsa_converter.py), so its handlers get the warnings.
 logger = logging.getLogger("pypsa_to_gems_converter.converter_limitations")
 
+# Senses of the GEMS global constraint models (global_constraint_co2_max, global_constraint_co2_eq).
+_GLOBAL_CONSTRAINT_SENSES = frozenset({"<=", "=="})
+
 # Number of offending component names quoted in a message.
 _MAX_NAMES = 5
 
@@ -95,17 +98,20 @@ class _AttributeCheck:
     extendable_only: bool = False
 
 
+# PyPSA fixes the capacity of an extendable component to *_nom_set, and fails on a fixed one.
+_NOM_SET_REASON = "fixing the capacity is not modelled"
+
 _CAPACITY_COMPONENTS = ("generators", "links", "storage_units", "stores", "lines", "transformers")
 
 # Features that change the optimum: ValueError.
 _ERROR_CHECKS: tuple[_AttributeCheck, ...] = (
     _AttributeCheck(
-        ("generators", "storage_units", "stores"),
+        ("generators", "links", "storage_units", "stores"),
         "marginal_cost_quadratic",
         _is_nonzero,
         "quadratic costs are not modelled",
     ),
-    _AttributeCheck(("generators",), "committable", _is_true, "unit commitment is not modelled"),
+    _AttributeCheck(("generators", "links"), "committable", _is_true, "unit commitment is not modelled"),
     _AttributeCheck(
         ("generators", "loads", "links", "lines", "transformers", "storage_units", "stores"),
         "active",
@@ -117,11 +123,9 @@ _ERROR_CHECKS: tuple[_AttributeCheck, ...] = (
     _AttributeCheck(("stores",), "e_cyclic", _is_false, "only cyclic energy level is modelled"),
     _AttributeCheck(("transformers",), "phase_shift", _is_nonzero, "phase shifts change the KVL flows"),
     _AttributeCheck(("lines", "transformers"), "v_ang_max", _is_finite, "the angle difference limit caps flows"),
-    _AttributeCheck(
-        ("generators", "links", "storage_units"), "p_nom_set", _is_set, "the capacity is fixed in PyPSA only"
-    ),
-    _AttributeCheck(("stores",), "e_nom_set", _is_set, "the capacity is fixed in PyPSA only"),
-    _AttributeCheck(("lines", "transformers"), "s_nom_set", _is_set, "the capacity is fixed in PyPSA only"),
+    _AttributeCheck(("generators", "links", "storage_units"), "p_nom_set", _is_set, _NOM_SET_REASON),
+    _AttributeCheck(("stores",), "e_nom_set", _is_set, _NOM_SET_REASON),
+    _AttributeCheck(("lines", "transformers"), "s_nom_set", _is_set, _NOM_SET_REASON),
     _AttributeCheck(("links",), "delay", _is_nonzero, "delayed delivery is not modelled"),
     _AttributeCheck(("generators", "links"), "maintainable", _is_true, "maintenance outages are not modelled"),
     _AttributeCheck(("generators", "links"), "ramp_limit_up", _is_finite, "ramp constraints are not modelled"),
@@ -137,6 +141,9 @@ _ERROR_CHECKS: tuple[_AttributeCheck, ...] = (
     _AttributeCheck(_CAPACITY_COMPONENTS, "fom_cost", _is_nonzero, "it changes the capital cost", extendable_only=True),
     _AttributeCheck(
         _CAPACITY_COMPONENTS, "overnight_cost", _is_set, "it changes the capital cost", extendable_only=True
+    ),
+    _AttributeCheck(
+        ("generators", "links", "storage_units", "stores"), "p_set", _is_set, "fixed dispatch is not modelled"
     ),
     _AttributeCheck(("storage_units",), "state_of_charge_set", _is_set, "fixed operation is not modelled"),
     _AttributeCheck(("storage_units",), "p_dispatch_set", _is_set, "fixed operation is not modelled"),
@@ -203,6 +210,9 @@ def _network_findings(network: Network) -> list[str]:
             findings.append(
                 f"GlobalConstraint '{_component_name(name)}' of type '{constraint_type}' (only 'primary_energy')"
             )
+        sense = global_constraints.loc[name, "sense"]
+        if sense not in _GLOBAL_CONSTRAINT_SENSES:
+            findings.append(f"GlobalConstraint '{_component_name(name)}' with sense '{sense}' (only <= and ==)")
         carrier_attribute = global_constraints.loc[name, "carrier_attribute"]
         if carrier_attribute != "co2_emissions":
             findings.append(

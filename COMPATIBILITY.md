@@ -79,7 +79,7 @@ Parameters relevant for DC LOPF but not yet implemented:
 |---|---|
 | `p_nom_extendable` | Not validated — converter uses `p_nom_min`/`p_nom_max` directly |
 | `p_nom_mod` | Modular integer capacity expansion — not implemented. Rejected (`ValueError`) when set on an extendable component; PyPSA ignores it on fixed ones. |
-| `p_set` | Fixed active power output — not implemented |
+| `p_set` | Fixed dispatch set point — not implemented. Rejected (`ValueError`) when set. |
 | `p_nom_set` | Fixes the capacity of an extendable generator — not implemented. Rejected (`ValueError`) when set. |
 | `maintainable`, `maintenance_pu`, `maintenance_duration`, `maintenance_events` | Maintenance scheduling — available from PyPSA 1.3.0, not implemented. Rejected (`ValueError`) when set. |
 | `overnight_cost` | Capital cost decomposition — available from PyPSA 1.1.0, not implemented. Rejected (`ValueError`) when set on an extendable component; PyPSA ignores it on fixed ones. |
@@ -127,15 +127,15 @@ Parameters relevant for DC LOPF but not yet implemented:
 |---|---|
 | `p_nom_extendable` | Not validated — converter uses `p_nom_min`/`p_nom_max` directly |
 | `p_nom_mod` | Modular integer capacity expansion — not implemented. Rejected (`ValueError`) when set on an extendable component; PyPSA ignores it on fixed ones. |
-| `p_set` | Fixed dispatch set point — not implemented |
+| `p_set` | Fixed dispatch set point — not implemented. Rejected (`ValueError`) when set. |
 | `p_nom_set` | Fixes the capacity of an extendable link — not implemented. Rejected (`ValueError`) when set. |
 | `delay`, `cyclic_delay` | Delayed energy delivery to `bus1` — not implemented. Rejected (`ValueError`) when set. |
 | `maintainable`, `maintenance_pu`, `maintenance_duration`, `maintenance_events` | Maintenance scheduling — available from PyPSA 1.3.0, not implemented. Rejected (`ValueError`) when set. |
 | `overnight_cost` | Capital cost decomposition — available from PyPSA 1.1.0, not implemented. Rejected (`ValueError`) when set on an extendable component; PyPSA ignores it on fixed ones. |
 | `fom_cost` | Fixed O&M cost decomposition — available from PyPSA 1.1.0, not implemented. Rejected (`ValueError`) when set on an extendable component; PyPSA ignores it on fixed ones. |
 | `discount_rate` | Asset discount rate — available from PyPSA 1.1.0, not implemented |
-| `marginal_cost_quadratic` | Quadratic cost term — not implemented |
-| `committable` | Unit commitment (MILP) — not implemented |
+| `marginal_cost_quadratic` | Quadratic cost term — not supported, enforced to be 0 |
+| `committable` | Unit commitment (MILP) — not supported, enforced to be False |
 | `start_up_cost` | Unit commitment parameter — not implemented (requires `committable=True` support) |
 | `shut_down_cost` | Unit commitment parameter — not implemented (requires `committable=True` support) |
 | `stand_by_cost` | Unit commitment parameter — not implemented (requires `committable=True` support) |
@@ -239,6 +239,7 @@ Parameters relevant for DC LOPF but not yet implemented:
 | `discount_rate` | Asset discount rate — available from PyPSA 1.1.0, not implemented |
 | `p_dispatch_set` | Fixed active power dispatch set point — not implemented. Rejected (`ValueError`) when set. |
 | `p_store_set` | Fixed active power charging set point — not implemented. Rejected (`ValueError`) when set. |
+| `p_set` | Fixed dispatch set point — not implemented. Rejected (`ValueError`) when set. |
 | `marginal_cost_quadratic` | Quadratic cost term — not supported, enforced to be 0 |
 | `sign` | Only `sign = 1` supported — enforced |
 | `cyclic_state_of_charge` | Only `True` supported — enforced |
@@ -253,7 +254,6 @@ Parameters not relevant for DC LOPF (silently ignored):
 | `control` | AC power flow concept (PQ/PV/Slack) — not applicable to DC LOPF |
 | `type` | Placeholder — not implemented even in PyPSA |
 | `carrier` | Metadata only — not used in optimization constraints |
-| `p_set` | Active power set point for power flow only — not applicable to DC LOPF |
 | `q_set` | Reactive power set point — no reactive power in DC LOPF |
 | `build_year` | Only meaningful with multi-investment periods — already blocked |
 | `lifetime` | Only meaningful with multi-investment periods — already blocked |
@@ -273,6 +273,7 @@ Parameters relevant for DC LOPF but not yet implemented:
 | `fom_cost` | Fixed O&M cost decomposition — available from PyPSA 1.1.0, not implemented. Rejected (`ValueError`) when set on an extendable component; PyPSA ignores it on fixed ones. |
 | `discount_rate` | Asset discount rate — available from PyPSA 1.1.0, not implemented |
 | `e_set` | Fixed energy level set point for optimisation — not implemented. Rejected (`ValueError`) when set. |
+| `p_set` | Fixed dispatch set point — not implemented. Rejected (`ValueError`) when set. |
 | `marginal_cost_quadratic` | Quadratic cost term — not supported, enforced to be 0 |
 | `sign` | Only `sign = 1` supported — enforced |
 | `e_cyclic` | Only `True` supported — enforced |
@@ -284,7 +285,6 @@ Parameters not relevant for DC LOPF (silently ignored):
 |---|---|
 | `type` | Placeholder — not implemented even in PyPSA |
 | `carrier` | Metadata only — not used in optimization constraints |
-| `p_set` | Active power set point for power flow only — not applicable to DC LOPF |
 | `q_set` | Reactive power set point — no reactive power in DC LOPF |
 | `build_year` | Only meaningful with multi-investment periods — already blocked |
 | `lifetime` | Only meaningful with multi-investment periods — already blocked |

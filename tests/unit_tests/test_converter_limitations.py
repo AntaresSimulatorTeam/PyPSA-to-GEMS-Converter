@@ -82,6 +82,10 @@ def _ramp_series(n: Network) -> None:
     n.components.generators.dynamic["ramp_limit_up"] = pd.DataFrame({"gen": [0.5] * N_SNAPSHOTS}, index=n.snapshots)
 
 
+def _p_set_series(n: Network) -> None:
+    n.components.links.dynamic["p_set"] = pd.DataFrame({"link": [5.0] * N_SNAPSHOTS}, index=n.snapshots)
+
+
 def _piecewise(n: Network) -> None:
     # Piecewise shorthand {p_pu: marginal_cost} (PyPSA >= 1.3.0).
     n.add("Generator", "pw", bus="a", p_nom=10, marginal_cost={0.0: 5.0, 1.0: 10.0})
@@ -136,7 +140,18 @@ ERROR_CASES: list[tuple[str, Callable[[Network], None], str]] = [
         _set("marginal_cost_quadratic", 0.1, "StorageUnit", "su"),
         "Storage Units with marginal_cost_quadratic",
     ),
+    (
+        "quadratic-cost-link",
+        _set("marginal_cost_quadratic", 0.1, "Link", "link"),
+        "Links with marginal_cost_quadratic",
+    ),
     ("committable", _set("committable", True), "Generators with committable"),
+    ("committable-link", _set("committable", True, "Link", "link"), "Links with committable"),
+    ("p-set", _set("p_set", 20.0), "Generators with p_set"),
+    ("p-set-link", _set("p_set", 5.0, "Link", "link"), "Links with p_set"),
+    ("p-set-link-series", _p_set_series, "Links with p_set"),
+    ("p-set-su", _set("p_set", 1.0, "StorageUnit", "su"), "Storage Units with p_set"),
+    ("p-set-store", _set("p_set", 1.0, "Store", "store"), "Stores with p_set"),
     ("sign-su", _set("sign", -1.0, "StorageUnit", "su"), "Storage Units with sign"),
     ("sign-store", _set("sign", -1.0, "Store", "store"), "Stores with sign"),
     ("non-cyclic-su", _set("cyclic_state_of_charge", False, "StorageUnit", "su"), "cyclic_state_of_charge"),
@@ -242,8 +257,9 @@ def test_snapshot_weightings_other_than_one_are_rejected(tmp_path: Path) -> None
     [
         ({"type": "operational_limit", "carrier_attribute": "co2_emissions"}, "type 'operational_limit'"),
         ({"type": "primary_energy", "carrier_attribute": "nox"}, "carrier attribute 'nox'"),
+        ({"type": "primary_energy", "carrier_attribute": "co2_emissions", "sense": ">="}, "sense '>='"),
     ],
-    ids=["type", "carrier-attribute"],
+    ids=["type", "carrier-attribute", "sense"],
 )
 def test_unsupported_global_constraint_is_rejected(attrs: dict[str, str], match: str, tmp_path: Path) -> None:
     network = _network()
@@ -252,7 +268,7 @@ def test_unsupported_global_constraint_is_rejected(attrs: dict[str, str], match:
         "limit",
         type=attrs["type"],
         carrier_attribute=attrs["carrier_attribute"],
-        sense="<=",
+        sense=attrs.get("sense", "<="),
         constant=100.0,
     )
     with pytest.raises(ValueError, match=match):
