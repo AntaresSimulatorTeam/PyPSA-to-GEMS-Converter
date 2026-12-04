@@ -45,7 +45,9 @@ ModelConfigRule = Callable[[StudyContext], Iterable[ModelConfig]]
 
 _RESOLUTION_MODES: dict[StudyType, ResolutionMode] = {
     StudyType.OPERATIONAL_SINGLE_SCENARIO: ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
-    StudyType.INVESTMENT_SINGLE_SCENARIO: ResolutionMode.BENDERS_DECOMPOSITION,
+    # Temporary workaround until Benders is integrated in antares-modeler and GemsPy: one scenario is solved as a
+    # single problem (capacities and operation together). Switch to BENDERS_DECOMPOSITION then.
+    StudyType.INVESTMENT_SINGLE_SCENARIO: ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
     # Solved on the hybrid study; systems/ alone solves scenario 0 only.
     StudyType.OPERATIONAL_MULTI_SCENARIO: ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
     StudyType.INVESTMENT_MULTI_SCENARIO: ResolutionMode.BENDERS_DECOMPOSITION,
