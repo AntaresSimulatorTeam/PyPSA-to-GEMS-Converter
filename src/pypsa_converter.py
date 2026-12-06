@@ -67,7 +67,9 @@ class PyPSAStudyConverter:
         # Preprocess the network
         self.pypsa_network = PyPSAPreprocessor(self.pypsa_network).network_preprocessing()
         # Register the PyPSA components and global constraints
-        self.pypsa_components_data, self.pypsa_globalconstraints_data = PyPSARegister(self.pypsa_network).register()
+        register = PyPSARegister(self.pypsa_network)
+        self.pypsa_components_data, self.pypsa_globalconstraints_data = register.register()
+        self.shared_series = register.shared_series
 
     def _validate_xpansion_solver(self) -> None:
         """Multi-scenario investment studies are solved end-to-end via the antares-xpansion-launcher
@@ -179,6 +181,7 @@ class PyPSAStudyConverter:
         gems_study_writer.copy_library_yml()
 
         gems_model_builder = GemsModelBuilder(self.pypsalib_id)
+        gems_study_writer.write_shared_series(self.shared_series, self.system_name)
 
         for pypsa_components_data in self.pypsa_components_data.values():
             # We test whether the keys of the conversion dictionary are allowed in the PyPSA model : all authorized parameters are columns in the constant data frame (even though they are specified as time-varying values in the time-varying data frame)

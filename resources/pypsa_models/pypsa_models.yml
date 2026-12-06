@@ -15,9 +15,14 @@
 # T. Brown, J. Hörsch, D. Schlachtberger, PyPSA: Python for Power System Analysis, 2018, Journal of Open Research Software, 6(1), arXiv:1707.09913, DOI:10.5334/jors.188
 # https://pypsa.readthedocs.io/en/latest/
 
+# Time granularity: hours_per_time_step comes from n.snapshot_weightings.generators (generator models) or
+# n.snapshot_weightings.stores (storage models); objective_weighting from n.snapshot_weightings.objective.
+# Both may vary over time. standing_efficiency = (1 - standing_loss)^hours_per_time_step is computed by the
+# converter, because Antares Modeler only accepts constant exponents.
+
 library:
   id: pypsa_models
-  version: "2.1.0"
+  version: "2.2.0"
   description: PyPSA model library 
   #https://pypsa.readthedocs.io/en/latest/user-guide/components.html#
 
@@ -169,11 +174,10 @@ library:
           time-dependent: false
           scenario-dependent: true
 
-        # Time granularity parameters. Both are constant over time steps in the current converter,
-        # but declared time-dependent so that time-varying weightings can be supported later.
+        # Time granularity parameters: a scalar when the PyPSA weighting is constant, a data series when it varies.
         - id: hours_per_time_step
           # Number of hours represented by one time step.
-          # Source: PyPSA n.snapshot_weightings.stores / .generators (the converter requires them to be equal).
+          # Source: PyPSA n.snapshot_weightings.generators
           time-dependent: true
           scenario-dependent: false
         - id: objective_weighting
@@ -576,7 +580,9 @@ library:
         - id: efficiency_dispatch
           time-dependent: true
           scenario-dependent: true
-        - id: standing_loss
+        - id: standing_efficiency
+          # Share of the stored energy kept over one time step: (1 - standing_loss) ** hours_per_time_step,
+          # computed by the converter from PyPSA standing_loss and n.snapshot_weightings.stores.
           time-dependent: true
           scenario-dependent: true
         - id: inflow
@@ -586,11 +592,10 @@ library:
         - id: emission_factor
           time-dependent: false
           scenario-dependent: true
-        # Time granularity parameters. Both are constant over time steps in the current converter,
-        # but declared time-dependent so that time-varying weightings can be supported later.
+        # Time granularity parameters: a scalar when the PyPSA weighting is constant, a data series when it varies.
         - id: hours_per_time_step
           # Number of hours represented by one time step.
-          # Source: PyPSA n.snapshot_weightings.stores / .generators (the converter requires them to be equal).
+          # Source: PyPSA n.snapshot_weightings.stores (also for storage units)
           time-dependent: true
           scenario-dependent: false
         - id: objective_weighting
@@ -637,7 +642,7 @@ library:
         - id: state_of_charge_upper
           expression: state_of_charge <= max_hours * p_nom
         - id: state_of_charge_balance
-          expression: state_of_charge = ((1 - standing_loss)^hours_per_time_step) * state_of_charge[t-1] + efficiency_store * hours_per_time_step * p_store - hours_per_time_step * p_dispatch / efficiency_dispatch + hours_per_time_step * inflow - hours_per_time_step * spill
+          expression: state_of_charge = standing_efficiency * state_of_charge[t-1] + efficiency_store * hours_per_time_step * p_store - hours_per_time_step * p_dispatch / efficiency_dispatch + hours_per_time_step * inflow - hours_per_time_step * spill
       objective-contributions:
         - id: capital_objective
           expression: capital_cost * p_nom
@@ -682,7 +687,9 @@ library:
         - id: capital_cost
           time-dependent: false
           scenario-dependent: false
-        - id: standing_loss
+        - id: standing_efficiency
+          # Share of the stored energy kept over one time step: (1 - standing_loss) ** hours_per_time_step,
+          # computed by the converter from PyPSA standing_loss and n.snapshot_weightings.stores.
           time-dependent: true
           scenario-dependent: true
         #- id: active # Parameter that is not instantiated: only active components are built by the data converter.
@@ -692,11 +699,10 @@ library:
         - id: emission_factor
           time-dependent: false
           scenario-dependent: true
-        # Time granularity parameters. Both are constant over time steps in the current converter,
-        # but declared time-dependent so that time-varying weightings can be supported later.
+        # Time granularity parameters: a scalar when the PyPSA weighting is constant, a data series when it varies.
         - id: hours_per_time_step
           # Number of hours represented by one time step.
-          # Source: PyPSA n.snapshot_weightings.stores / .generators (the converter requires them to be equal).
+          # Source: PyPSA n.snapshot_weightings.stores (also for storage units)
           time-dependent: true
           scenario-dependent: false
         - id: objective_weighting
@@ -731,7 +737,7 @@ library:
         - id: e_lower
           expression: e >= e_min_pu * e_nom
         - id: energy_balance
-          expression: e = ((1 - standing_loss)^hours_per_time_step) * e[t-1] - hours_per_time_step * p
+          expression: e = standing_efficiency * e[t-1] - hours_per_time_step * p
       objective-contributions:
         - id: capital_objective
           expression: capital_cost * e_nom

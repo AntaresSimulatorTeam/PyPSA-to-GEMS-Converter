@@ -32,8 +32,8 @@ src/
 -  Build port connections
 -  Handles global constraints separately 
   time_granularity.py         # Maps PyPSA `snapshot_weightings` onto the GEMS time-granularity
-                              # parameters (`hours_per_time_step`, `objective_weighting`): validates
-                              # them and writes them onto the components that carry them
+                              # parameters (`hours_per_time_step`, `objective_weighting`) and the storage
+                              # `standing_efficiency`: validates them and writes them onto the components
   gems_study_writer.py        # GemsStudyWriter: 
 - Writes `system.yml`- GEMS components and port connections 
 - Writes `parameters.yml` (`parameters.yml`) — see [modeler parameters](https://gems-energy.readthedocs.io/en/latest/3_User_Guide/3_GEMS_File_Structure/6_solver_optimization/).
@@ -88,22 +88,20 @@ PyPSA Network (deep-copied)
 
 **Time granularity:** the converter supports any time granularity, read **only** from
 `network.snapshot_weightings` — never inferred from the spacing of the snapshot index (PyPSA itself
-treats a weighting of 1 as one hour whatever the index says). It becomes two scalar GEMS parameters,
-resolved by `resolve_time_weights()` and written by `add_time_weights()`
-(`src/time_granularity.py`, called from `PyPSAPreprocessor`): `hours_per_time_step` (physical
-duration of a time step — used in the storage balances, `e_sum_*` and the CO₂ emission port) and
-`objective_weighting` (hours a time step represents in the objective, PyPSA's `objective` column,
-which may legitimately differ).
+treats a weighting of 1 as one hour whatever the index says). See `src/time_granularity.py`, called from
+`PyPSAPreprocessor` and `PyPSARegister`. Each GEMS model reads the column PyPSA reads for the same
+component: `hours_per_time_step` is `generators` for the generator model (`e_sum_*`, CO₂ emission port)
+and `stores` for the `store`/`storage_unit` balances (there is no `storage_units` column), and
+`objective_weighting` is `objective` everywhere. The columns may differ and may vary over snapshots: a
+constant column becomes a scalar, a varying one a single data series shared by every component
+(`write_shared_series()` in `src/gems_study_writer.py`).
 
-`resolve_time_weights()` validates **only the columns this network actually reads**: PyPSA reads
-`stores` for `Store` *and* `StorageUnit` balances (there is no `storage_units` column), `generators`
-for `e_sum_*` and the CO₂ constraint, and `objective` for the operational costs. Each relevant column
-must be constant over snapshots, and `stores` must equal `generators` **only when the network has
-both a generator and a storage component** — otherwise `hours_per_time_step` comes from whichever
-column is read. Rejecting a network over a column PyPSA ignores would refuse a study PyPSA solves.
+`resolve_time_weights()` validates **only the columns this network actually reads** (finite, positive
+durations, non-negative objective weighting): rejecting a network over a column PyPSA ignores would
+refuse a study PyPSA solves.
 
-The `store`/`storage_unit` balances use `^` for the compounded standing loss, which requires
-Antares-Simulator ≥ 10.1.1.
+The converter computes the storage `standing_efficiency = (1 - standing_loss) ** stores_weighting` itself:
+Antares Modeler only accepts constant exponents, which a time-varying weighting is not.
 
 **CO₂ emission factors:** For emission-bearing component types (`_EMISSION_FACTOR_COMPONENTS`), the preprocessor resolves each component's `co2_emissions` from `network.carriers` via `_carrier_co2_by_scenario()` (`src/pypsa_preprocessor.py`), which preserves per-scenario values when `carriers` is scenario-indexed (MultiIndex). Components with no carrier get a fictitious `null` carrier with `co2_emissions=0`.
 

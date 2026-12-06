@@ -10,6 +10,17 @@ Versioning follows the rules defined in `COMPATIBILITY.md`:
 
 ---
 
+## [2.2.0] — 2026-12-06
+
+- **Changed** `storage_unit`, `store` — `standing_loss` replaced by `standing_efficiency`, computed by the converter as
+  `(1 - standing_loss)^hours_per_time_step`: Antares Modeler rejects non-constant exponents ("exponent must be
+  constant"), which time-varying weightings require (GemsPy <= 0.1.3 cannot parse `^` at all). Results are unchanged.
+- **Changed** `hours_per_time_step` comes from `snapshot_weightings.generators` for `generator` and
+  `snapshot_weightings.stores` for `storage_unit` and `store`, so the two columns no longer need to be equal.
+  `hours_per_time_step` and `objective_weighting` may vary over time steps.
+
+---
+
 ## [2.1.0] — 2026-08-22
 
 - **Added** `hours_per_time_step` to `generator`, `storage_unit` and `store` — number of hours represented by one time step (PyPSA `snapshot_weightings.stores` / `.generators`)

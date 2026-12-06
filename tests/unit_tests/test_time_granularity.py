@@ -110,32 +110,76 @@ def test_only_models_with_time_dependent_terms_carry_the_parameters(tmp_path: Pa
     assert _time_weights(system_yml, "load_demand") == {}
 
 
-def test_time_varying_weightings_are_rejected(tmp_path: Path) -> None:
-    """Only constant weightings can be expressed as a scalar GEMS parameter."""
+def test_time_varying_weightings_are_written_as_shared_series(tmp_path: Path) -> None:
+    """A weighting that varies over snapshots is written once, and every component references that series."""
+    study_dir = tmp_path / "varying_study"
     network = _build_network(hours_per_time_step=3.0)
     network.snapshot_weightings["objective"] = [1.0, 2.0, 3.0, 4.0]
+    system_yml = _convert(network, study_dir)
 
-    with pytest.raises(ValueError, match="constant over snapshots"):
-        PyPSAStudyConverter(
-            pypsa_network=network,
-            study_dir=tmp_path / "rejected_study",
-            series_file_format=".tsv",
-        )
+    series_name = "GranularityTest_snapshot_weightings_objective"
+    for component_id in ("generator_gen", "link_link", "store_store", "storage_unit_storage"):
+        objective = _time_weights(system_yml, component_id)["objective_weighting"]
+        assert objective["value"] == series_name
+        assert objective["time-dependent"] is True
+        assert objective["scenario-dependent"] is False
+    assert _time_weights(system_yml, "generator_gen")["hours_per_time_step"]["value"] == 3.0
 
-    assert not (tmp_path / "rejected_study").exists(), "no output must be written when the check fails"
+    series_dir = study_dir / "systems" / "input" / "data-series"
+    weighting_files = sorted(path.name for path in series_dir.glob("*snapshot_weightings*"))
+    assert weighting_files == [f"{series_name}.tsv"]
+    assert (series_dir / f"{series_name}.tsv").read_text().split() == ["1.0", "2.0", "3.0", "4.0"]
 
 
-def test_mismatched_physical_weightings_are_rejected(tmp_path: Path) -> None:
-    """GEMS models a single time step duration, so the two physical columns must agree."""
+def test_each_model_reads_its_own_weighting_column(tmp_path: Path) -> None:
+    """PyPSA reads `generators` for generators and `stores` for storage, so the two may differ."""
     network = _build_network(hours_per_time_step=3.0)
     network.snapshot_weightings["generators"] = 1.0
+    system_yml = _convert(network, tmp_path / "differing_study")
 
-    with pytest.raises(ValueError, match="single time step duration"):
-        PyPSAStudyConverter(
-            pypsa_network=network,
-            study_dir=tmp_path / "rejected_study",
-            series_file_format=".tsv",
-        )
+    assert _time_weights(system_yml, "generator_gen")["hours_per_time_step"]["value"] == 1.0
+    assert _time_weights(system_yml, "store_store")["hours_per_time_step"]["value"] == 3.0
+    assert _time_weights(system_yml, "storage_unit_storage")["hours_per_time_step"]["value"] == 3.0
+
+
+def _parameter(system_yml: dict[str, Any], component_id: str, param_id: str) -> dict[str, Any]:
+    (component,) = [c for c in system_yml["system"]["components"] if c["id"] == component_id]
+    (param,) = [p for p in component["parameters"] if p["id"] == param_id]
+    return dict(param)
+
+
+def test_standing_efficiency_compounds_the_standing_loss_over_the_time_step(tmp_path: Path) -> None:
+    """PyPSA keeps (1 - standing_loss) ** stores_weighting of the stored energy over one snapshot."""
+    system_yml = _convert(_build_network(hours_per_time_step=3.0), tmp_path / "standing_study")
+
+    store = _parameter(system_yml, "store_store", "standing_efficiency")
+    assert store["value"] == pytest.approx(0.95**3)
+    assert store["time-dependent"] is False
+    assert _parameter(system_yml, "storage_unit_storage", "standing_efficiency")["value"] == 1.0
+
+
+def test_standing_efficiency_follows_a_time_varying_weighting(tmp_path: Path) -> None:
+    study_dir = tmp_path / "standing_varying_study"
+    network = _build_network()
+    network.snapshot_weightings["stores"] = [1.0, 2.0, 3.0, 4.0]
+    system_yml = _convert(network, study_dir)
+
+    store = _parameter(system_yml, "store_store", "standing_efficiency")
+    assert store["time-dependent"] is True
+    values = (study_dir / "systems" / "input" / "data-series" / f"{store['value']}.tsv").read_text().split()
+    assert [float(v) for v in values] == pytest.approx([0.95**h for h in (1.0, 2.0, 3.0, 4.0)])
+    # No standing loss: the efficiency is 1 at every snapshot, so it stays a scalar.
+    assert _parameter(system_yml, "storage_unit_storage", "standing_efficiency")["value"] == 1.0
+
+
+def test_standing_efficiency_in_a_multi_scenario_network(tmp_path: Path) -> None:
+    network = _build_network(hours_per_time_step=2.0)
+    network.set_scenarios({"low": 0.5, "high": 0.5})
+    network.stores.loc[("high", "store"), "standing_loss"] = 0.1
+    system_yml = _convert(network, tmp_path / "standing_scenarios_study")
+
+    store = _parameter(system_yml, "store_store", "standing_efficiency")
+    assert store["scenario-dependent"] is True
 
 
 NAN, INF = float("nan"), float("inf")
@@ -147,7 +191,10 @@ NAN, INF = float("nan"), float("inf")
         # nunique() ignores NaN, so a NaN must be rejected explicitly: in "objective" it would drop every cost.
         ({"objective": [NAN, 1.0, 1.0, 1.0]}, "finite snapshot weightings.*'snapshot_weightings.objective'"),
         ({"generators": [1.0, NAN, 1.0, 1.0]}, "finite snapshot weightings.*'snapshot_weightings.generators'"),
-        ({"stores": [INF] * 4, "generators": [INF] * 4}, "finite snapshot weightings.*'snapshot_weightings.stores'"),
+        (
+            {"stores": [INF] * 4, "generators": [INF] * 4},
+            "finite snapshot weightings.*'snapshot_weightings.generators'",
+        ),
         ({"objective": [-INF] * 4}, "finite snapshot weightings.*'snapshot_weightings.objective'"),
         ({"stores": [0.0] * 4, "generators": [0.0] * 4}, "positive time step duration"),
         ({"stores": [-1.0] * 4, "generators": [-1.0] * 4}, "positive time step duration"),
@@ -234,11 +281,13 @@ def test_weighting_column_no_component_reads_is_ignored(
 
 
 def test_time_varying_weighting_no_component_reads_is_ignored(tmp_path: Path) -> None:
-    """The constancy check also applies only to the columns the network actually reads."""
+    """A varying column no component reads is neither checked nor written as a series."""
     network = _minimal_network("Generator")
     network.snapshot_weightings["generators"] = 3.0
     network.snapshot_weightings["objective"] = 3.0
     network.snapshot_weightings["stores"] = [1.0, 2.0, 3.0, 4.0]  # never read: no storage
 
-    system_yml = _convert(network, tmp_path / "scope_varying_study")
+    study_dir = tmp_path / "scope_varying_study"
+    system_yml = _convert(network, study_dir)
     assert _time_weights(system_yml, "generator_gen")["hours_per_time_step"]["value"] == 3.0
+    assert not list((study_dir / "systems" / "input").glob("data-series/*snapshot_weightings*"))

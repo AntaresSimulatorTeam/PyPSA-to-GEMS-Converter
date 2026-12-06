@@ -33,7 +33,8 @@ from pathlib import Path
 
 import highspy
 import pytest
-from gems_craft.optim_config.parsing import OptimConfig, validate_optim_config
+from gems_craft.optim_config.parsing import OptimConfig
+from gems_craft.optim_config.validation import validate_optim_config
 from gems_craft.study.folder import load_study
 from gems_runner.simulation.optimization import build_problem
 from gems_runner.simulation.time_block import TimeBlock
