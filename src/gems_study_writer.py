@@ -17,6 +17,7 @@ import polars as pl
 
 from src.models.gems_system_yml_schema import GemsComponent, GemsPortConnection, GemsSystem
 from src.models.modeler_parameter_yml_schema import AntaresModelerParameters
+from src.models.optim_config_yml_schema import OptimConfig
 from src.models.pypsa_model_schema import PyPSAComponentData
 
 _COLUMN_SEP = "__"
@@ -188,14 +189,14 @@ class GemsStudyWriter:
             separator=separator,
         )
 
-    def write_optim_config_yml(self) -> None:
-        Path(self.study_dir / "systems" / "input" / "model-libraries").mkdir(parents=True, exist_ok=True)
-        destination_file = Path(self.study_dir / "systems" / "input" / "optim-config.yml")
-        destination_file.touch()
+    def write_optim_config_yml(self, optim_config: OptimConfig) -> None:
+        """Write systems/input/optim-config.yml (built by src/optim_config_builder.py).
 
-        project_root = Path(__file__).parent.parent
-        source_file = project_root / "resources" / "optim-config.yml"
-        shutil.copy(source_file, destination_file)
+        Antares-modeler >= 10.2 refuses to run a study whose input/ has a system.yml but no optim-config.yml.
+        """
+        input_dir = self.study_dir / "systems" / "input"
+        input_dir.mkdir(parents=True, exist_ok=True)
+        optim_config.to_yml(input_dir / "optim-config.yml")
 
     def prepare_xpansion_runnable_study(self, solver_name: str, scenario_weights: dict[str, float]) -> None:
         """
@@ -203,7 +204,7 @@ class GemsStudyWriter:
         - ``user/expansion/settings.ini`` configures the algorithm, including scenario/year weights.
 
         Each PyPSA scenario is mapped to one Monte-Carlo year by the Antares-Xpansion GEMS
-        workflow (including the single-scenario case). We export the PyPSA scenario
+        workflow (multi-scenario investment studies only). We export the PyPSA scenario
         probabilities as Xpansion ``yearly-weights``.
         """
         solver = solver_name.lower()

@@ -38,8 +38,11 @@ src/
 - Writes `system.yml`- GEMS components and port connections 
 - Writes `parameters.yml` (`parameters.yml`) — see [modeler parameters](https://gems-energy.readthedocs.io/en/latest/3_User_Guide/3_GEMS_File_Structure/6_solver_optimization/).
 - Copies `pypsa-models.yml` - copies pre-built PyPSA GEMS model library
-- If study has >1 scenario copies `optim-config.yml` -  Benders decomposition used by `Antares Modeler`
+- Writes `optim-config.yml` (required by `antares-modeler` >= 10.2), built by `optim_config_builder.py`: Benders decomposition for multi-scenario investment studies, `resolution-mode: sequential-subproblems` for the others
 - Preproceses and writes time series data into `data-series` directory 
+  converter_limitations.py    # check_converter_limitations(): rejects PyPSA features the converter doesn't model
+  study_type.py               # StudyType (operational/investment × single/multi-scenario) and classify_study()
+  optim_config_builder.py     # Builds optim-config.yml: resolution mode per study type + per-model rules (Benders split)
   utils.py                    # Data conversion helpers (PyPSA pandas → Polars)
   dependencies.py             # Resolve Antares binary paths from dependencies.json
   cli.py                      # CLI entry point (`pypsa-to-gems = src.cli:main`): parses args, runs PyPSAStudyConverter
@@ -48,15 +51,17 @@ src/
     gems_system_yml_schema/   #  models for system.yml output
     pypsa_model_schema/       # Containers for PyPSA data
     modeler_parameter_yml_schema/  # AntaresModelerParameters for parameters.yml
+    optim_config_yml_schema/  # OptimConfig for optim-config.yml
 resources/
   pypsa_models/
     pypsa_models.yml          # GEMS model library used by all converted studies
   test_files/                 # PyPSA .nc network files for E2E tests
-  optim-config.yml            # Benders decomposition config (stochastic studies)
 tests/
   unit_tests/                 # Conversion logic tests (no Antares binary needed)
   e2e/                        # E2E tests: convert + run Antares + compare objectives
-  e2e_2_stage_stochastic/     # E2E tests for stochastic (Benders) studies
+    modeler/                  #   studies solved by antares-modeler
+    benders/                  #   studies solved by Antares-Xpansion Benders
+  e2e_2_stage_stochastic/     # E2E tests for two-stage stochastic investment studies (Antares-Xpansion)
   local_benchmark/            # Benchmark suite with Jupyter notebook for analysis
   utils.py                    # Shared test helpers
 ```
@@ -77,7 +82,7 @@ PyPSA Network (deep-copied)
 
 ### Key design decisions
 
-**Scenario handling:** All studies — including deterministic — go through `pypsa_network.set_scenarios()`. A deterministic network gets a single `"default"` scenario injected by `determine_pypsa_study_type()` in `src/utils.py`. The converter counts scenario weightings: >1 triggers `optim-config.yml` generation for Benders decomposition.
+**Scenario handling:** All studies — including deterministic — go through `pypsa_network.set_scenarios()`. A deterministic network gets a single `"default"` scenario injected by `determine_pypsa_study_type()` in `src/utils.py`. What the converter writes depends on the study type (`classify_study()` in `src/study_type.py`: investment if a component has extendable capacity, multi-scenario if the network has several scenarios). Single-scenario studies, operational or investment, get the sequential-subproblems `optim-config.yml` and are solved by `antares-modeler` (for investment studies, a temporary workaround until Benders is integrated in `antares-modeler` and GemsPy). Multi-scenario investment studies get the Benders `optim-config.yml` and Antares-Xpansion inputs. Multi-scenario studies also get a hybrid Antares study when the horizon is a multiple of 168 hours.
 
 **Component renaming:** `PyPSAPreprocessor._rename_pypsa_component()` adds a component-type prefix and replaces spaces with underscores (e.g., PyPSA `"gen 1"` → GEMS `"generator_gen_1"`). Bus names are similarly space-normalized. **GEMS output IDs are never identical to PyPSA input IDs.**
 
@@ -117,7 +122,7 @@ Antares-Simulator ≥ 10.1.1.
       system.yml
       model-libraries/
         pypsa_models.yml
-      optim-config.yml          # only for stochastic studies (>1 scenario)
+      optim-config.yml          # always: built by src/optim_config_builder.py (Benders for multi-scenario investment, sequential-subproblems otherwise)
       data-series/
         {system}_{component}_{param}.csv
     parameters.yml
@@ -148,8 +153,8 @@ All listed components must have `active=1` (inactive ones are dropped). Lines an
 
 ### Prerequisites
 
-- **Antares Simulator binary** (the `antares-modeler`, version in `dependencies.json`). CI downloads it automatically. For local runs, extract the archive at the repo root — the path is resolved by `src/dependencies.py`. Both the standard and stochastic E2E tests currently invoke `antares-modeler` and skip if it is not installed.
-- **Antares Xpansion (benders):** helpers exist in `src/dependencies.py`, but the Xpansion/benders solve in the stochastic E2E test is currently commented out, so Xpansion is **not** exercised at present.
+- **Antares Simulator binary** (the `antares-modeler`, version in `dependencies.json`). CI downloads it automatically. For local runs, extract the archive at the repo root — the path is resolved by `src/dependencies.py`. The `tests/e2e/modeler/` tests invoke `antares-modeler` and skip if it is not installed.
+- **Antares Xpansion** (version in `dependencies.json`). CI downloads it automatically; for local runs, extract it at the repo root. `tests/e2e/benders/` runs `antares-problem-generator` + `benders`; `tests/e2e_2_stage_stochastic/` runs `antares-xpansion-launcher` (not on CI).
 
 ### Commands
 
@@ -162,8 +167,9 @@ uv run pytest -n auto tests/unit_tests/ -v -s --log-cli-level=INFO
 # Single test
 uv run pytest tests/unit_tests/tests_converter.py::test_converter_deterministic_study -v
 
-# E2E tests
-uv run pytest -n auto tests/e2e/end_2_end_tests.py -v -s --log-cli-level=INFO
+# E2E tests (modeler: solved by antares-modeler; benders: solved by Antares-Xpansion)
+uv run pytest -n auto tests/e2e/modeler/ -v -s --log-cli-level=INFO
+uv run pytest -n auto tests/e2e/benders/ -v -s --log-cli-level=INFO
 
 # Stochastic E2E tests
 uv run pytest -n auto tests/e2e_2_stage_stochastic/ -v -s --log-cli-level=INFO
@@ -180,11 +186,12 @@ uv run pre-commit run --all-files
 | Directory | What it tests | Antares needed? |
 |-----------|---------------|-----------------|
 | `tests/unit_tests/` | Conversion logic, data mapping, YAML output | No |
-| `tests/e2e/` | Convert → run modeler → compare objective values | Yes |
-| `tests/e2e_2_stage_stochastic/` | Stochastic conversion; runs `antares-modeler` (Benders/Xpansion solve is currently commented out) | Yes (modeler) |
+| `tests/e2e/modeler/` | Single-scenario studies solved by `antares-modeler`: convert → run → compare objective values (and capacities, for investment) | Yes |
+| `tests/e2e/benders/` | Studies solved by Antares-Xpansion Benders (multi-scenario hybrid Antares study) | Yes (+ Xpansion) |
+| `tests/e2e_2_stage_stochastic/` | Two-stage stochastic investment: convert → run `antares-xpansion-launcher` → compare cost and capacities with PyPSA (not on CI) | Yes (Xpansion) |
 | `tests/local_benchmark/` | Performance profiling; Jupyter notebook for analysis | Yes |
 
-E2E tests load `.nc` files from `resources/test_files/`, call `PyPSAStudyConverter`, run `antares-modeler` via `subprocess`, and parse the objective value from the output CSV/TSV using `get_objective_value()` in `tests/utils.py`.
+E2E tests load `.nc` files from `resources/test_files/`, call `PyPSAStudyConverter`, run `antares-modeler` via `subprocess`, and parse the objective value from the output CSV/TSV using `get_gems_study_objective()` in `tests/e2e/end_2_end_helpers.py`.
 
 ---
 
@@ -225,7 +232,7 @@ E2E tests load `.nc` files from `resources/test_files/`, call `PyPSAStudyConvert
 
 3. **`resources/pypsa_models/pypsa_models.yml` parameter ids must exactly match `PyPSARegister`.** If you add a parameter to the register's mapping dict for a component type, you must add the corresponding parameter definition to the YAML model. The Antares modeler fails silently (no exception, no output) on a mismatch.
 
-4. **`_check_converter_limitations()` raises before any output is written.** It runs in the `PyPSAStudyConverter` constructor; output is only written later by `to_gems_study()`. If a network violates a constraint (e.g., uses quadratic costs, `committable=True`, has `active=0` generators/loads/links, non-cyclic storage, or non-empty `investment_periods`), the converter raises `ValueError` or `AssertionError` at construction time. No partial output is produced. Note: `active=0` is enforced (raises) only for generators, loads, and links. For storage_units, stores, lines, and transformers the `active` flag is **ignored** — inactive components are converted as if active (not dropped). See [COMPATIBILITY.md](COMPATIBILITY.md#converter-limitations).
+4. **`check_converter_limitations()` raises before any output is written.** It runs in the `PyPSAStudyConverter` constructor; output is only written later by `to_gems_study()`. If a network violates a constraint (e.g., uses quadratic costs, `committable=True`, has `active=0` components, non-cyclic storage, or non-empty `investment_periods`), the converter raises `ValueError` at construction time. No partial output is produced. All checks live in `src/converter_limitations.py`, called by `PyPSAPreprocessor`: each one compares against PyPSA's default value, all findings are reported in one `ValueError`, and features that don't change the optimum (`v_ang_min`, `p_init`) only log a warning. Inactive components are rejected, not dropped. See [COMPATIBILITY.md](COMPATIBILITY.md#converter-limitations).
 
 5. **The Antares modeler fails silently.** `subprocess.run` in E2E tests uses `check=False` with `capture_output=True`. If the modeler exits non-zero, no output directory is created and the test fails with `FileNotFoundError` on the objective value file. To debug, run the modeler binary directly and inspect stderr.
 
