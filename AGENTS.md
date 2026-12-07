@@ -34,17 +34,17 @@ src/
   time_granularity.py         # Maps PyPSA `snapshot_weightings` onto the GEMS time-granularity
                               # parameters (`hours_per_time_step`, `objective_weighting`, `standing_efficiency`):
                               # validates them and writes them onto the components that carry them
-  optim_config.py             # build_optim_config(): optim-config.yml from the models used by the study
-                              # (out-of-bounds `drop` for ramps / non-cyclic storage, Benders decomposition)
   gems_study_writer.py        # GemsStudyWriter: 
 - Writes `system.yml`- GEMS components and port connections 
 - Writes `parameters.yml` (`parameters.yml`) — see [modeler parameters](https://gems-energy.readthedocs.io/en/latest/3_User_Guide/3_GEMS_File_Structure/6_solver_optimization/).
 - Copies `pypsa-models.yml` - copies pre-built PyPSA GEMS model library
-- Writes `optim-config.yml` (built by `src/optim_config.py`) for investment studies and for studies with ramp limits or non-cyclic storage
+- Writes `optim-config.yml` (required by `antares-modeler` >= 10.2), built by `optim_config_builder.py`: Benders decomposition for multi-scenario investment studies, `resolution-mode: sequential-subproblems` for the others; ramp limits and non-cyclic storage balances are dropped at the first time step
 - Writes shared data series once (time-varying snapshot weightings, last-time-step indicator)
 - Preproceses and writes time series data into `data-series` directory 
   converter_limitations.py    # check_converter_limitations(): rejects PyPSA features the converter doesn't model;
                               # drop_inactive_components(): removes active=False components, as PyPSA does
+  study_type.py               # StudyType (operational/investment × single/multi-scenario) and classify_study()
+  optim_config_builder.py     # Builds optim-config.yml: resolution mode per study type + per-model rules (Benders split, first-time-step drops)
   utils.py                    # Data conversion helpers (PyPSA pandas → Polars)
   dependencies.py             # Resolve Antares binary paths from dependencies.json
   cli.py                      # CLI entry point (`pypsa-to-gems = src.cli:main`): parses args, runs PyPSAStudyConverter
@@ -53,6 +53,7 @@ src/
     gems_system_yml_schema/   #  models for system.yml output
     pypsa_model_schema/       # Containers for PyPSA data
     modeler_parameter_yml_schema/  # AntaresModelerParameters for parameters.yml
+    optim_config_yml_schema/  # OptimConfig for optim-config.yml
 resources/
   pypsa_models/
     pypsa_models.yml          # GEMS model library used by all converted studies
@@ -60,7 +61,9 @@ resources/
 tests/
   unit_tests/                 # Conversion logic tests (no Antares binary needed)
   e2e/                        # E2E tests: convert + run Antares + compare objectives
-  e2e_2_stage_stochastic/     # E2E tests for stochastic (Benders) studies
+    modeler/                  #   studies solved by antares-modeler
+    benders/                  #   studies solved by Antares-Xpansion Benders
+  e2e_2_stage_stochastic/     # E2E tests for two-stage stochastic investment studies (Antares-Xpansion)
   local_benchmark/            # Benchmark suite with Jupyter notebook for analysis
   utils.py                    # Shared test helpers
 ```
@@ -84,7 +87,7 @@ PyPSA Network (deep-copied)
 
 **Model variants:** GEMS has no model inheritance, so a PyPSA component type whose options change the equations maps onto several close GEMS models, and `PyPSARegister` routes each component to one of them: `generator` / `generator_ramp`, `link` / `link_ramp` / `link_multiport` / `link_multiport_ramp` (Links with `bus2`..`bus4` and every `Process`), `storage_unit` / `storage_unit_non_cyclic`, `store` / `store_non_cyclic`, `line` / `line_modular` and `transformer` / `transformer_modular` (extendable with `s_nom_mod > 0`). Component data is keyed `"<component type>:<gems model>"` (e.g. `"links:link_multiport"`). When you change a model, change its variants too. Keep integer variables in dedicated variants: a single integer variable, even fixed to 0, makes HiGHS solve the whole study as a MIP and ignore an IPM setting.
 
-**Boundary handling:** PyPSA does not wrap ramp limits or non-cyclic storage balances around the horizon. The `*_ramp` and `*_non_cyclic` models are listed in `optim-config.yml` with `out-of-bounds-processing: drop` (written by `src/optim_config.py`; the file format with only `models:` is read by GemsPy and antares-modeler 10.1/10.2), plus an explicit `[0]` initial constraint. The final storage level, needed by global constraints, comes from the shared `is_last_time_step` series (antares-modeler rejects a parameter as explicit time index).
+**Boundary handling:** PyPSA does not wrap ramp limits or non-cyclic storage balances around the horizon. The `*_ramp` and `*_non_cyclic` models are listed in `optim-config.yml` with `out-of-bounds-processing: drop` (added by the first-time-step drop rule of `src/optim_config_builder.py`), plus an explicit `[0]` initial constraint. The final storage level, needed by global constraints, comes from the shared `is_last_time_step` series (antares-modeler rejects a parameter as explicit time index).
 
 **Shared data series:** parameters equal for every component (a time-varying `snapshot_weightings` column, the last-time-step indicator) are written once (`GemsStudyWriter.write_shared_series()`) and referenced by every component through `PyPSAComponentData.shared_params`, instead of one file per component.
 
@@ -92,7 +95,7 @@ PyPSA Network (deep-copied)
 
 ### Key design decisions
 
-**Scenario handling:** All studies — including deterministic — go through `pypsa_network.set_scenarios()`. A deterministic network gets a single `"default"` scenario injected by `determine_pypsa_study_type()` in `src/utils.py`. The converter counts scenario weightings: >1 triggers `optim-config.yml` generation for Benders decomposition.
+**Scenario handling:** All studies — including deterministic — go through `pypsa_network.set_scenarios()`. A deterministic network gets a single `"default"` scenario injected by `determine_pypsa_study_type()` in `src/utils.py`. What the converter writes depends on the study type (`classify_study()` in `src/study_type.py`: investment if a component has extendable capacity, multi-scenario if the network has several scenarios). Single-scenario studies, operational or investment, get the sequential-subproblems `optim-config.yml` and are solved by `antares-modeler` (for investment studies, a temporary workaround until Benders is integrated in `antares-modeler` and GemsPy). Multi-scenario investment studies get the Benders `optim-config.yml` and Antares-Xpansion inputs. Multi-scenario studies also get a hybrid Antares study when the horizon is a multiple of 168 hours.
 
 **Component renaming:** `PyPSAPreprocessor._rename_pypsa_component()` adds a component-type prefix and replaces spaces with underscores (e.g., PyPSA `"gen 1"` → GEMS `"generator_gen_1"`). Bus names are similarly space-normalized. **GEMS output IDs are never identical to PyPSA input IDs.**
 
@@ -126,7 +129,7 @@ The compounded standing loss `(1 - standing_loss)^hours` is computed by the conv
       system.yml
       model-libraries/
         pypsa_models.yml
-      optim-config.yml          # investment studies (Benders), or ramp limits / non-cyclic storage
+      optim-config.yml          # always: built by src/optim_config_builder.py (Benders for multi-scenario investment, sequential-subproblems otherwise)
       data-series/
         {system}_{component}_{param}.csv
     parameters.yml
@@ -158,8 +161,8 @@ Inactive components (`active=False`) are dropped, as PyPSA does. Lines and Trans
 
 ### Prerequisites
 
-- **Antares Simulator binary** (the `antares-modeler`, version in `dependencies.json`). CI downloads it automatically. For local runs, extract the archive at the repo root — the path is resolved by `src/dependencies.py`. Both the standard and stochastic E2E tests currently invoke `antares-modeler` and skip if it is not installed.
-- **Antares Xpansion (benders):** helpers exist in `src/dependencies.py`, but the Xpansion/benders solve in the stochastic E2E test is currently commented out, so Xpansion is **not** exercised at present.
+- **Antares Simulator binary** (the `antares-modeler`, version in `dependencies.json`). CI downloads it automatically. For local runs, extract the archive at the repo root — the path is resolved by `src/dependencies.py`. The `tests/e2e/modeler/` tests invoke `antares-modeler` and skip if it is not installed.
+- **Antares Xpansion** (version in `dependencies.json`). CI downloads it automatically; for local runs, extract it at the repo root. `tests/e2e/benders/` runs `antares-problem-generator` + `benders`; `tests/e2e_2_stage_stochastic/` runs `antares-xpansion-launcher` (not on CI).
 
 ### Commands
 
@@ -172,8 +175,9 @@ uv run pytest -n auto tests/unit_tests/ -v -s --log-cli-level=INFO
 # Single test
 uv run pytest tests/unit_tests/tests_converter.py::test_converter_deterministic_study -v
 
-# E2E tests
-uv run pytest -n auto tests/e2e/end_2_end_tests.py -v -s --log-cli-level=INFO
+# E2E tests (modeler: solved by antares-modeler; benders: solved by Antares-Xpansion)
+uv run pytest -n auto tests/e2e/modeler/ -v -s --log-cli-level=INFO
+uv run pytest -n auto tests/e2e/benders/ -v -s --log-cli-level=INFO
 
 # E2E tests of the sector-coupling features (PyPSA-Eur, issue #126)
 uv run pytest -n auto tests/e2e/test_sector_coupling_e2e.py -v -s --log-cli-level=INFO
@@ -193,11 +197,12 @@ uv run pre-commit run --all-files
 | Directory | What it tests | Antares needed? |
 |-----------|---------------|-----------------|
 | `tests/unit_tests/` | Conversion logic, data mapping, YAML output | No |
-| `tests/e2e/` | Convert → run modeler → compare objective values | Yes |
-| `tests/e2e_2_stage_stochastic/` | Stochastic conversion; runs `antares-modeler` (Benders/Xpansion solve is currently commented out) | Yes (modeler) |
+| `tests/e2e/modeler/` | Single-scenario studies solved by `antares-modeler`: convert → run → compare objective values (and capacities, for investment) | Yes |
+| `tests/e2e/benders/` | Studies solved by Antares-Xpansion Benders (multi-scenario hybrid Antares study) | Yes (+ Xpansion) |
+| `tests/e2e_2_stage_stochastic/` | Two-stage stochastic investment: convert → run `antares-xpansion-launcher` → compare cost and capacities with PyPSA (not on CI) | Yes (Xpansion) |
 | `tests/local_benchmark/` | Performance profiling; Jupyter notebook for analysis | Yes |
 
-E2E tests load `.nc` files from `resources/test_files/`, call `PyPSAStudyConverter`, run `antares-modeler` via `subprocess`, and parse the objective value from the output CSV/TSV using `get_objective_value()` in `tests/utils.py`.
+E2E tests load `.nc` files from `resources/test_files/`, call `PyPSAStudyConverter`, run `antares-modeler` via `subprocess`, and parse the objective value from the output CSV/TSV using `get_gems_study_objective()` in `tests/e2e/end_2_end_helpers.py`.
 
 ---
 

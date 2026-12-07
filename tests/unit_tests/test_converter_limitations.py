@@ -82,6 +82,10 @@ def _ramp_series(n: Network) -> None:
     n.components.generators.dynamic["ramp_limit_up"] = pd.DataFrame({"gen": [0.5] * N_SNAPSHOTS}, index=n.snapshots)
 
 
+def _p_set_series(n: Network) -> None:
+    n.components.links.dynamic["p_set"] = pd.DataFrame({"link": [5.0] * N_SNAPSHOTS}, index=n.snapshots)
+
+
 def _piecewise(n: Network) -> None:
     # Piecewise shorthand {p_pu: marginal_cost} (PyPSA >= 1.3.0).
     n.add("Generator", "pw", bus="a", p_nom=10, marginal_cost={0.0: 5.0, 1.0: 10.0})
@@ -135,6 +139,7 @@ ERROR_CASES: list[tuple[str, Callable[[Network], None], str]] = [
     ("p-set-link", _set("p_set", 10.0, "Link", "link"), "Links with p_set"),
     ("p-set-store", _set("p_set", 1.0, "Store", "store"), "Stores with p_set"),
     ("p-set-su", _set("p_set", 1.0, "StorageUnit", "su"), "Storage Units with p_set"),
+    ("p-set-link-series", _p_set_series, "Links with p_set"),
     ("soc-set", _set("state_of_charge_set", 5.0, "StorageUnit", "su"), "Storage Units with state_of_charge_set"),
     ("p-dispatch-set", _set("p_dispatch_set", 1.0, "StorageUnit", "su"), "Storage Units with p_dispatch_set"),
     ("p-store-set", _set("p_store_set", 1.0, "StorageUnit", "su"), "Storage Units with p_store_set"),

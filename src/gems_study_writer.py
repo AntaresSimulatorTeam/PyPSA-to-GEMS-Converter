@@ -13,13 +13,12 @@ import math
 import re
 import shutil
 from pathlib import Path
-from typing import Any
 
 import polars as pl
-import yaml
 
 from src.models.gems_system_yml_schema import GemsComponent, GemsPortConnection, GemsSystem
 from src.models.modeler_parameter_yml_schema import AntaresModelerParameters
+from src.models.optim_config_yml_schema import OptimConfig
 from src.models.pypsa_model_schema import PyPSAComponentData
 
 _COLUMN_SEP = "__"
@@ -203,12 +202,14 @@ class GemsStudyWriter:
             separator=separator,
         )
 
-    def write_optim_config_yml(self, optim_config: dict[str, Any]) -> None:
-        """Write optim-config.yml (built by src.optim_config.build_optim_config)."""
-        destination_file = Path(self.study_dir / "systems" / "input" / "optim-config.yml")
-        destination_file.parent.mkdir(parents=True, exist_ok=True)
-        with destination_file.open("w", encoding="utf-8") as f:
-            yaml.safe_dump(optim_config, f, default_flow_style=False, sort_keys=False)
+    def write_optim_config_yml(self, optim_config: OptimConfig) -> None:
+        """Write systems/input/optim-config.yml (built by src/optim_config_builder.py).
+
+        Antares-modeler >= 10.2 refuses to run a study whose input/ has a system.yml but no optim-config.yml.
+        """
+        input_dir = self.study_dir / "systems" / "input"
+        input_dir.mkdir(parents=True, exist_ok=True)
+        optim_config.to_yml(input_dir / "optim-config.yml")
 
     def write_shared_series(self, shared_series: dict[str, list[float]], system_name: str) -> dict[str, str]:
         """Write the data series shared by several components, once each. Returns {key: data series name}."""
@@ -244,7 +245,7 @@ class GemsStudyWriter:
         - ``user/expansion/settings.ini`` configures the algorithm, including scenario/year weights.
 
         Each PyPSA scenario is mapped to one Monte-Carlo year by the Antares-Xpansion GEMS
-        workflow (including the single-scenario case). We export the PyPSA scenario
+        workflow (multi-scenario investment studies only). We export the PyPSA scenario
         probabilities as Xpansion ``yearly-weights``.
         """
         solver = solver_name.lower()

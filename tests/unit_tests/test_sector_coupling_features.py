@@ -20,7 +20,9 @@ import pytest
 import yaml
 from pypsa import Network
 
+from src.optim_config_builder import build_optim_config
 from src.pypsa_converter import PyPSAStudyConverter
+from src.study_type import StudyType
 
 LIBRARY = Path(__file__).resolve().parents[2] / "resources" / "pypsa_models" / "pypsa_models.yml"
 N_SNAPSHOTS = 4
@@ -265,7 +267,16 @@ def test_optim_config_drops_the_wrapped_constraints(converted: tuple[Path, dict[
         "store_non_cyclic": ["energy_balance"],
         "storage_unit_non_cyclic": ["state_of_charge_balance"],
     }
-    # Investment study: Benders decomposition of the new models, global capacity constraints in the master.
+    # Single-scenario investment study: solved as one problem, so no Benders decomposition.
+    assert optim_config["resolution-mode"] == "sequential-subproblems"
+    assert all(entry.get("model-decomposition", {}) == {} for entry in models.values())
+
+
+def test_benders_decomposes_the_new_models() -> None:
+    """Multi-scenario investment: capacities of the new models in the master, capacity limits in the master."""
+    used = {"pypsa_models.link_multiport", "pypsa_models.store_non_cyclic"}
+    optim_config = build_optim_config(StudyType.INVESTMENT_MULTI_SCENARIO, "pypsa_models", used).to_dict()
+    models = {m["id"].split(".", 1)[1]: m for m in optim_config["models"]}
     assert optim_config["resolution-mode"] == "benders-decomposition"
     assert models["link_multiport"]["model-decomposition"]["variables"] == [
         {"id": "p_nom", "location": "master-and-subproblems"}
@@ -273,29 +284,33 @@ def test_optim_config_drops_the_wrapped_constraints(converted: tuple[Path, dict[
     assert models["global_constraint_capacity_max"]["model-decomposition"]["binding-constraints"] == [
         {"id": "constraint_expression", "location": "master"}
     ]
+    assert models["store_non_cyclic"]["out-of-bounds-processing"] == {
+        "constraints": [{"id": "energy_balance", "mode": "drop"}]
+    }
 
 
-def test_operational_study_gets_an_optim_config_only_when_needed(tmp_path: Path) -> None:
+def test_operational_study_drops_only_the_wrapped_constraints(tmp_path: Path) -> None:
     n = Network(name="Op", snapshots=range(N_SNAPSHOTS))
     n.add("Bus", "b")
     n.add("Load", "l", bus="b", p_set=10)
     n.add("Generator", "g", bus="b", p_nom=100, marginal_cost=1)
     n.add("Store", "s", bus="b", e_nom=10, e_cyclic=True)
     PyPSAStudyConverter(n.copy(), tmp_path / "cyclic", ".tsv").to_gems_study()
-    assert not (tmp_path / "cyclic" / "systems" / "input" / "optim-config.yml").exists()
+    optim_config = yaml.safe_load((tmp_path / "cyclic" / "systems" / "input" / "optim-config.yml").read_text())
+    assert optim_config == {"resolution-mode": "sequential-subproblems", "models": []}
 
     n.stores["e_cyclic"] = False
     PyPSAStudyConverter(n, tmp_path / "non_cyclic", ".tsv").to_gems_study()
     optim_config = yaml.safe_load((tmp_path / "non_cyclic" / "systems" / "input" / "optim-config.yml").read_text())
-    # No resolution-mode: the file must stay readable by GemsPy as well as antares-modeler.
     assert optim_config == {
+        "resolution-mode": "sequential-subproblems",
         "models": [
             {
                 "id": "pypsa_models.store_non_cyclic",
                 "model-decomposition": {},
                 "out-of-bounds-processing": {"constraints": [{"id": "energy_balance", "mode": "drop"}]},
             }
-        ]
+        ],
     }
 
 

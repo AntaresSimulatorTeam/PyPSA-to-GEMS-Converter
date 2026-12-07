@@ -13,11 +13,6 @@
 
 Each network is converted, solved by antares-modeler and by PyPSA, and the objectives must match. Every
 network is built so that the feature under test is binding (removing it changes PyPSA's optimum).
-
-Single-scenario studies with extendable capacity are routed to Benders by the converter, which antares-modeler
-only writes as MPS files. Until single-scenario investment studies are solved by antares-modeler directly
-(PR #131), _solve_frontally() rewrites their optim-config.yml so that antares-modeler solves the whole problem
-at once, keeping the out-of-bounds processing the converter wrote.
 """
 
 import logging
@@ -29,7 +24,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-import yaml
 from pypsa import Network
 
 from src.dependencies import get_antares_dir_name, get_antares_modeler_bin
@@ -48,25 +42,6 @@ def check_antares_binaries() -> None:
         pytest.skip("Antares binaries not found.")
 
 
-def _solve_frontally(systems: Path) -> None:
-    """Replace a Benders optim-config.yml by a single-block resolution of the whole problem (see module docstring)."""
-    path = systems / "input" / "optim-config.yml"
-    if not path.exists():
-        return
-    config: dict[str, Any] = yaml.safe_load(path.read_text())
-    if config.get("resolution-mode") != "benders-decomposition":
-        return
-    config["resolution-mode"] = "sequential-subproblems"
-    config["models"] = [
-        {"id": m["id"], "model-decomposition": {}, "out-of-bounds-processing": m["out-of-bounds-processing"]}
-        for m in config.get("models", [])
-        if "out-of-bounds-processing" in m
-    ]
-    path.write_text(yaml.safe_dump(config, sort_keys=False))
-    parameters = systems / "parameters.yml"
-    parameters.write_text(parameters.read_text().replace("solver: coin", "solver: highs"))
-
-
 def _gems_objective(systems: Path) -> float:
     modeler = get_antares_modeler_bin(current_dir)
     result = subprocess.run(
@@ -82,21 +57,9 @@ def _gems_objective(systems: Path) -> float:
 def _assert_same_objective(
     network: Network, study_name: str, extra_functionality: Callable[[Network, Any], None] | None = None
 ) -> None:
-    extendable = any(
-        bool(getattr(network, component)[flag].any())
-        for component, flag in (
-            ("generators", "p_nom_extendable"),
-            ("links", "p_nom_extendable"),
-            ("processes", "p_nom_extendable"),
-            ("storage_units", "p_nom_extendable"),
-            ("stores", "e_nom_extendable"),
-        )
-        if len(getattr(network, component)) > 0
-    )
     study_dir = current_dir / "tmp" / study_name
     # Convert first: the converter must not receive an optimized network (non-copyable solver state).
-    PyPSAStudyConverter(network, study_dir, ".tsv", solver_name="coin" if extendable else "highs").to_gems_study()
-    _solve_frontally(study_dir / "systems")
+    PyPSAStudyConverter(network, study_dir, ".tsv", solver_name="highs").to_gems_study()
     network.optimize(solver_name="highs", extra_functionality=extra_functionality)
     expected = float(network.objective or 0.0) + float(network.objective_constant or 0.0)
     assert math.isclose(expected, _gems_objective(study_dir / "systems"), rel_tol=1e-6)

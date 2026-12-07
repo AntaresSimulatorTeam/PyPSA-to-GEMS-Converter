@@ -5,8 +5,8 @@ This table maps converter versions to the PyPSA and Antares-Simulator versions t
 | Converter | PyPSA | Antares-Simulator | Notes |
 |-----------|-------|-------------------|-------|
 | 0.0.1     | 1.2.0 | 9.3.7             | Initial release |
-| 0.0.2     | 1.3.0 | 10.1.1            | |
-| 0.0.3     | 1.4.0 | 10.1.1            | Upcoming release — all time granularities, sector-coupled PyPSA-Eur networks |
+| 0.0.2     | 1.4.0 | 10.2.0            | |
+| 0.0.3     | 1.4.0 | 10.2.0            | Upcoming release — all time granularities, sector-coupled PyPSA-Eur networks |
 
 ## Versioning Policy
 
@@ -144,4 +144,4 @@ The **Path** column says what support would take: *variant model* — possible t
 | Converter | 0.0.3 | `pyproject.toml` |
 | PyPSA Models Library | 3.0.0 | `resources/pypsa_models/pypsa_models.yml` |
 | PyPSA | 1.4.0 | `pyproject.toml` |
-| Antares-Simulator | 10.1.1 | `dependencies.json` |
+| Antares-Simulator | 10.2.0 | `dependencies.json` |
