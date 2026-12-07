@@ -477,8 +477,7 @@ library:
         #- id: ramp_limit_down # Parameter not instantiated for now
         #- id: ramp_limit_start_up # Parameter not instantiated for now
         #- id: ramp_limit_shut_down # Parameter not instantiated for now
-        # Time granularity parameter. Constant over time steps in the current converter, but declared
-        # time-dependent so that time-varying weightings can be supported later.
+        # Time granularity parameter: a scalar when the PyPSA weighting is constant, a data series when it varies.
         - id: objective_weighting
           # Number of hours a time step represents in the objective function.
           # Source: PyPSA n.snapshot_weightings.objective

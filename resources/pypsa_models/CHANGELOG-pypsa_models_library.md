@@ -10,24 +10,22 @@ Versioning follows the rules defined in `COMPATIBILITY.md`:
 
 ---
 
-## [2.2.0] — 2026-12-06
+## [2.2.0] — 2026-12-07
 
+- **Added** `hours_per_time_step` to `generator`, `storage_unit` and `store` — number of hours represented by one
+  time step, from PyPSA `snapshot_weightings.generators` for `generator` and `snapshot_weightings.stores` for
+  `storage_unit` and `store`, so the two columns may differ
+- **Added** `objective_weighting` to `generator`, `link`, `storage_unit` and `store` — number of hours a time step
+  represents in the objective (PyPSA `snapshot_weightings.objective`), which may differ from `hours_per_time_step`
+  when operational costs are annualised over representative periods
+- Both parameters are time-dependent: a scalar when the PyPSA weighting is constant, a data series when it varies
+  over time steps (temporal clustering, segmentation)
+- **Changed** `generator` — `e_sum_min`/`e_sum_max` constraints and the `emission_port` definition now weight `p` by
+  `hours_per_time_step`
 - **Changed** `storage_unit`, `store` — `standing_loss` replaced by `standing_efficiency`, computed by the converter as
-  `(1 - standing_loss)^hours_per_time_step`: Antares Modeler rejects non-constant exponents ("exponent must be
-  constant"), which time-varying weightings require (GemsPy <= 0.1.3 cannot parse `^` at all). Results are unchanged.
-- **Changed** `hours_per_time_step` comes from `snapshot_weightings.generators` for `generator` and
-  `snapshot_weightings.stores` for `storage_unit` and `store`, so the two columns no longer need to be equal.
-  `hours_per_time_step` and `objective_weighting` may vary over time steps.
-
----
-
-## [2.1.0] — 2026-08-22
-
-- **Added** `hours_per_time_step` to `generator`, `storage_unit` and `store` — number of hours represented by one time step (PyPSA `snapshot_weightings.stores` / `.generators`)
-- **Added** `objective_weighting` to `generator`, `link`, `storage_unit` and `store` — number of hours a time step represents in the objective (PyPSA `snapshot_weightings.objective`), which may differ from `hours_per_time_step` when operational costs are annualised over representative periods
-- **Changed** `generator` — `e_sum_min`/`e_sum_max` constraints and the `emission_port` definition now weight `p` by `hours_per_time_step`
-- **Changed** `storage_unit` — `state_of_charge_balance` now applies `(1 - standing_loss)^hours_per_time_step` and weights charge, discharge, inflow and spill by `hours_per_time_step`
-- **Changed** `store` — `energy_balance` now applies `(1 - standing_loss)^hours_per_time_step` and weights `p` by `hours_per_time_step`
+  `(1 - standing_loss)^hours_per_time_step`, since Antares Modeler only accepts constant exponents.
+  `state_of_charge_balance` (`storage_unit`) and `energy_balance` (`store`) apply it and weight charge, discharge,
+  inflow, spill and `p` by `hours_per_time_step`
 - **Changed** all `operational_objective` contributions are now weighted by `objective_weighting`
 
 All expressions reduce to the previous ones when both parameters equal 1, so results are unchanged for

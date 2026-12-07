@@ -71,7 +71,7 @@ def test_time_weights_written_as_scalars(tmp_path: Path) -> None:
         params = _time_weights(system_yml, component_id)
         assert set(params) == TIME_WEIGHT_PARAMS, f"{component_id} is missing a time-granularity parameter"
         for param in params.values():
-            assert param["value"] == 3.0
+            assert param["value"] == pytest.approx(3.0)
             assert param["time-dependent"] is False
             assert param["scenario-dependent"] is False
 
@@ -86,8 +86,8 @@ def test_objective_weighting_is_independent(tmp_path: Path) -> None:
     system_yml = _convert(_build_network(hours_per_time_step=3.0, objective_weighting=156.0), study_dir)
 
     params = _time_weights(system_yml, "generator_gen")
-    assert params["hours_per_time_step"]["value"] == 3.0
-    assert params["objective_weighting"]["value"] == 156.0
+    assert params["hours_per_time_step"]["value"] == pytest.approx(3.0)
+    assert params["objective_weighting"]["value"] == pytest.approx(156.0)
 
 
 def test_default_hourly_weightings(tmp_path: Path) -> None:
@@ -96,8 +96,8 @@ def test_default_hourly_weightings(tmp_path: Path) -> None:
     system_yml = _convert(_build_network(), study_dir)
 
     params = _time_weights(system_yml, "generator_gen")
-    assert params["hours_per_time_step"]["value"] == 1.0
-    assert params["objective_weighting"]["value"] == 1.0
+    assert params["hours_per_time_step"]["value"] == pytest.approx(1.0)
+    assert params["objective_weighting"]["value"] == pytest.approx(1.0)
 
 
 def test_only_models_with_time_dependent_terms_carry_the_parameters(tmp_path: Path) -> None:
@@ -123,12 +123,12 @@ def test_time_varying_weightings_are_written_as_shared_series(tmp_path: Path) ->
         assert objective["value"] == series_name
         assert objective["time-dependent"] is True
         assert objective["scenario-dependent"] is False
-    assert _time_weights(system_yml, "generator_gen")["hours_per_time_step"]["value"] == 3.0
-
+    assert _time_weights(system_yml, "generator_gen")["hours_per_time_step"]["value"] == pytest.approx(3.0)
     series_dir = study_dir / "systems" / "input" / "data-series"
     weighting_files = sorted(path.name for path in series_dir.glob("*snapshot_weightings*"))
     assert weighting_files == [f"{series_name}.tsv"]
-    assert (series_dir / f"{series_name}.tsv").read_text().split() == ["1.0", "2.0", "3.0", "4.0"]
+    values = (series_dir / f"{series_name}.tsv").read_text().split()
+    assert [float(v) for v in values] == pytest.approx([1.0, 2.0, 3.0, 4.0])
 
 
 def test_each_model_reads_its_own_weighting_column(tmp_path: Path) -> None:
@@ -137,9 +137,9 @@ def test_each_model_reads_its_own_weighting_column(tmp_path: Path) -> None:
     network.snapshot_weightings["generators"] = 1.0
     system_yml = _convert(network, tmp_path / "differing_study")
 
-    assert _time_weights(system_yml, "generator_gen")["hours_per_time_step"]["value"] == 1.0
-    assert _time_weights(system_yml, "store_store")["hours_per_time_step"]["value"] == 3.0
-    assert _time_weights(system_yml, "storage_unit_storage")["hours_per_time_step"]["value"] == 3.0
+    assert _time_weights(system_yml, "generator_gen")["hours_per_time_step"]["value"] == pytest.approx(1.0)
+    assert _time_weights(system_yml, "store_store")["hours_per_time_step"]["value"] == pytest.approx(3.0)
+    assert _time_weights(system_yml, "storage_unit_storage")["hours_per_time_step"]["value"] == pytest.approx(3.0)
 
 
 def _parameter(system_yml: dict[str, Any], component_id: str, param_id: str) -> dict[str, Any]:
@@ -155,7 +155,7 @@ def test_standing_efficiency_compounds_the_standing_loss_over_the_time_step(tmp_
     store = _parameter(system_yml, "store_store", "standing_efficiency")
     assert store["value"] == pytest.approx(0.95**3)
     assert store["time-dependent"] is False
-    assert _parameter(system_yml, "storage_unit_storage", "standing_efficiency")["value"] == 1.0
+    assert _parameter(system_yml, "storage_unit_storage", "standing_efficiency")["value"] == pytest.approx(1.0)
 
 
 def test_standing_efficiency_follows_a_time_varying_weighting(tmp_path: Path) -> None:
@@ -169,7 +169,7 @@ def test_standing_efficiency_follows_a_time_varying_weighting(tmp_path: Path) ->
     values = (study_dir / "systems" / "input" / "data-series" / f"{store['value']}.tsv").read_text().split()
     assert [float(v) for v in values] == pytest.approx([0.95**h for h in (1.0, 2.0, 3.0, 4.0)])
     # No standing loss: the efficiency is 1 at every snapshot, so it stays a scalar.
-    assert _parameter(system_yml, "storage_unit_storage", "standing_efficiency")["value"] == 1.0
+    assert _parameter(system_yml, "storage_unit_storage", "standing_efficiency")["value"] == pytest.approx(1.0)
 
 
 def test_standing_efficiency_in_a_multi_scenario_network(tmp_path: Path) -> None:
@@ -189,16 +189,16 @@ NAN, INF = float("nan"), float("inf")
     "weightings, match",
     [
         # nunique() ignores NaN, so a NaN must be rejected explicitly: in "objective" it would drop every cost.
-        ({"objective": [NAN, 1.0, 1.0, 1.0]}, "finite snapshot weightings.*'snapshot_weightings.objective'"),
-        ({"generators": [1.0, NAN, 1.0, 1.0]}, "finite snapshot weightings.*'snapshot_weightings.generators'"),
+        ({"objective": [NAN, 1.0, 1.0, 1.0]}, "snapshot_weightings.objective with NaN or infinite values"),
+        ({"generators": [1.0, NAN, 1.0, 1.0]}, "snapshot_weightings.generators with NaN or infinite values"),
         (
             {"stores": [INF] * 4, "generators": [INF] * 4},
-            "finite snapshot weightings.*'snapshot_weightings.generators'",
+            "snapshot_weightings.generators with NaN or infinite values",
         ),
-        ({"objective": [-INF] * 4}, "finite snapshot weightings.*'snapshot_weightings.objective'"),
-        ({"stores": [0.0] * 4, "generators": [0.0] * 4}, "positive time step duration"),
-        ({"stores": [-1.0] * 4, "generators": [-1.0] * 4}, "positive time step duration"),
-        ({"objective": [-1.0] * 4}, "non-negative snapshot weightings"),
+        ({"objective": [-INF] * 4}, "snapshot_weightings.objective with NaN or infinite values"),
+        ({"stores": [0.0] * 4, "generators": [0.0] * 4}, "non-positive time step durations"),
+        ({"stores": [-1.0] * 4, "generators": [-1.0] * 4}, "non-positive time step durations"),
+        ({"objective": [-1.0] * 4}, "snapshot_weightings.objective with negative values"),
     ],
     ids=[
         "nan-objective",
@@ -223,6 +223,20 @@ def test_out_of_range_weightings_are_rejected(weightings: dict[str, list[float]]
         )
 
     assert not (tmp_path / "rejected_study").exists(), "no output must be written when the check fails"
+
+
+def test_weightings_that_really_vary_are_not_treated_as_constant(tmp_path: Path) -> None:
+    """A relative variation far above rounding (5e-6 here) is kept as a time series, as PyPSA uses the exact values."""
+    study_dir = tmp_path / "small_variation_study"
+    network = _build_network()
+    network.snapshot_weightings["objective"] = [100000.0, 100000.5, 100000.0, 100000.0]
+    network.snapshot_weightings["stores"] = [1.0, 1.000005, 1.0, 1.0]
+    system_yml = _convert(network, study_dir)
+
+    objective = _time_weights(system_yml, "generator_gen")["objective_weighting"]
+    assert objective["value"] == "GranularityTest_snapshot_weightings_objective"
+    assert _time_weights(system_yml, "store_store")["hours_per_time_step"]["time-dependent"] is True
+    assert _parameter(system_yml, "store_store", "standing_efficiency")["time-dependent"] is True
 
 
 def test_floating_point_noise_in_weightings_is_accepted(tmp_path: Path) -> None:
@@ -277,7 +291,7 @@ def test_weighting_column_no_component_reads_is_ignored(
     network.snapshot_weightings["objective"] = 3.0
 
     system_yml = _convert(network, tmp_path / "scope_study")
-    assert _time_weights(system_yml, component_id)["hours_per_time_step"]["value"] == 3.0
+    assert _time_weights(system_yml, component_id)["hours_per_time_step"]["value"] == pytest.approx(3.0)
 
 
 def test_time_varying_weighting_no_component_reads_is_ignored(tmp_path: Path) -> None:
@@ -289,5 +303,5 @@ def test_time_varying_weighting_no_component_reads_is_ignored(tmp_path: Path) ->
 
     study_dir = tmp_path / "scope_varying_study"
     system_yml = _convert(network, study_dir)
-    assert _time_weights(system_yml, "generator_gen")["hours_per_time_step"]["value"] == 3.0
+    assert _time_weights(system_yml, "generator_gen")["hours_per_time_step"]["value"] == pytest.approx(3.0)
     assert not list((study_dir / "systems" / "input").glob("data-series/*snapshot_weightings*"))

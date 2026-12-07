@@ -252,7 +252,7 @@ def test_unsupported_snapshot_weightings_are_reported_with_the_other_limitations
     _set("ramp_limit_up", 0.5)(network)
     with pytest.raises(ValueError) as error:
         _convert(network, tmp_path)
-    assert "finite snapshot weightings" in str(error.value)
+    assert "snapshot_weightings.objective with NaN or infinite values" in str(error.value)
     assert "Generators with ramp_limit_up" in str(error.value)
 
 

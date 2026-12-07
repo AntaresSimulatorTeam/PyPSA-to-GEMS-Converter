@@ -71,9 +71,14 @@ def _relevant_columns(pypsa_network: Network) -> set[str]:
     return columns
 
 
+# Tight enough that weightings that really vary are not written as a constant (PyPSA uses the exact values),
+# loose enough to ignore floating-point rounding such as 0.1 + 0.2 vs 0.3.
+_CONSTANT_RTOL = 1e-12
+
+
 def _is_constant(values: pd.Series) -> bool:
-    """Constant over snapshots, up to floating-point noise (np.isclose), as PyPSA treats it."""
-    return bool(np.isclose(values, values.iloc[0]).all())
+    """Constant over snapshots, up to floating-point rounding."""
+    return bool(np.isclose(values, values.iloc[0], rtol=_CONSTANT_RTOL, atol=0.0).all())
 
 
 def resolve_time_weights(pypsa_network: Network) -> None:
@@ -90,20 +95,17 @@ def resolve_time_weights(pypsa_network: Network) -> None:
     for column in sorted(_relevant_columns(pypsa_network)):
         values = weightings[column].astype(float)
         if not np.isfinite(values).all():
-            raise ValueError(
-                f"Converter supports only finite snapshot weightings, but 'snapshot_weightings.{column}' "
-                f"contains NaN or infinite values."
-            )
+            raise ValueError(f"snapshot_weightings.{column} with NaN or infinite values (only finite weightings)")
         if column == "objective":
             if (values < 0).any():
                 raise ValueError(
-                    "Converter supports only non-negative snapshot weightings, but "
-                    f"'snapshot_weightings.objective' has a minimum of {values.min()}."
+                    f"snapshot_weightings.objective with negative values (minimum {values.min()}; "
+                    "only non-negative weightings)"
                 )
         elif (values <= 0).any():
             raise ValueError(
-                f"Converter supports only a positive time step duration, but 'snapshot_weightings.{column}' "
-                f"has a minimum of {values.min()}."
+                f"snapshot_weightings.{column} with non-positive time step durations (minimum {values.min()}; "
+                "only positive durations)"
             )
 
 
@@ -163,7 +165,9 @@ def add_standing_efficiency(pypsa_network: Network, component_type: str) -> None
     efficiency = (1.0 - standing_loss).pow(hours, axis=0).reindex(columns=static.index)
     first = efficiency.iloc[0]
     static[STANDING_EFFICIENCY] = first.to_numpy()
-    varying = ~np.isclose(efficiency.to_numpy(), first.to_numpy()[None, :], equal_nan=True).all(axis=0)
+    varying = ~np.isclose(
+        efficiency.to_numpy(), first.to_numpy()[None, :], rtol=_CONSTANT_RTOL, atol=0.0, equal_nan=True
+    ).all(axis=0)
     if varying.any():
         dynamic = efficiency.loc[:, varying]
         dynamic.columns.names = static.index.names
