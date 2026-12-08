@@ -296,6 +296,14 @@ def _global_constraint_findings(network: Network) -> list[str]:
             findings.append(f"GlobalConstraint '{name}' with an investment_period (investment periods)")
         if constraint_type == "co2_atmosphere" and glc["carrier_attribute"] not in network.carriers.columns:
             findings.append(f"GlobalConstraint '{name}' on unknown carrier attribute '{glc['carrier_attribute']}'")
+    if isinstance(glcs.index, pd.MultiIndex):
+        # Only the quota (constant) may vary between scenarios: one GEMS component per global constraint.
+        columns = [col for col in ("type", "sense", "carrier_attribute", "bus") if col in glcs.columns]
+        counts = glcs[columns].astype(str).groupby(_names(glcs.index)).nunique()
+        for col in columns:
+            varying = set(map(str, counts.index[counts[col] > 1]))
+            if varying:
+                findings.append(f"GlobalConstraints with {col} varying between scenarios: {_quote(varying)}")
     primary = glcs.loc[glcs["type"] == "primary_energy", "carrier_attribute"].unique()
     if len(primary) > 1:
         findings.append(
@@ -358,6 +366,18 @@ def _network_findings(network: Network) -> list[str]:
                 f"Transformers with phase_shift_min < phase_shift_max (optimised phase shifts change the KVL flows): "
                 f"{_quote(names)}"
             )
+
+    if network.has_scenarios and len(network.scenarios) > 1:
+        for component_type in ("lines", "transformers"):
+            df = getattr(network.components, component_type).static
+            if len(df) > 0:
+                extendable = df[_EXTENDABLE_FLAGS[component_type]].astype(bool).to_numpy()
+                if extendable.any():
+                    names = {_component_name(k) for k in df.index[extendable]}
+                    findings.append(
+                        f"{_LABELS[component_type]} with s_nom_extendable in a multi-scenario network "
+                        f"(the Benders decomposition has no line capacity in the master): {_quote(names)}"
+                    )
 
     if network.has_risk_preference:
         findings.append("a risk preference (CVaR objective needs cross-scenario operators)")

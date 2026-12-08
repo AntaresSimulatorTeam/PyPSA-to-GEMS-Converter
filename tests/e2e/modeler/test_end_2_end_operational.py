@@ -618,6 +618,25 @@ def test_transformer_extendable_modular() -> None:
     )
 
 
+def test_line_modules_smaller_than_one_mva() -> None:
+    """With s_nom_mod < 1, the number of modules exceeds s_nom_max: only the capacity is bounded by s_nom_max."""
+    network = Network(name="SmallModules", snapshots=list(range(4)))
+    network.add("Bus", "A", v_nom=110.0)
+    network.add("Bus", "B", v_nom=110.0)
+    network.add("Generator", "cheap", bus="A", p_nom=200, marginal_cost=10)
+    network.add("Generator", "expensive", bus="B", p_nom=200, marginal_cost=80)
+    network.add("Load", "load", bus="B", p_set=[60, 80, 100, 70], q_set=0)
+    network.add(
+        "Line", "AB", bus0="A", bus1="B", x=0.1, s_nom_extendable=True, s_nom_mod=0.5, s_nom_max=90.0, capital_cost=1.0
+    )
+
+    PyPSAStudyConverter(network, current_dir / "tmp" / "line_small_modules", ".tsv").to_gems_study()
+    network.optimize()
+    assert math.isclose(
+        network.objective + network.objective_constant, get_gems_study_objective("line_small_modules"), rel_tol=1e-6
+    )
+
+
 @pytest.mark.parametrize(
     "hours_per_time_step, study_name",
     [

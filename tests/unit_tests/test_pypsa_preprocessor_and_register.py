@@ -85,6 +85,14 @@ def test_preprocessor_renames_buses_scenarios(scenario_network: Network) -> None
     assert all(" " not in b for b in scenario_network.buses.index.get_level_values(1))
 
 
+def test_preprocessor_keeps_a_scenario_named_like_a_component(base_network: Network) -> None:
+    base_network.set_scenarios({"gen 1": 0.5, "other": 0.5})
+    PyPSAPreprocessor(base_network).network_preprocessing()
+    generators = base_network.generators.index
+    assert set(generators.get_level_values(0)) == {"gen 1", "other"}
+    assert set(generators.get_level_values(1)) == {"generator_gen_1"}
+
+
 def test_register_outputs_expected_keys_scenarios(scenario_network: Network) -> None:
     logger.info("Running test_register_outputs_expected_keys_scenarios")
     PyPSAPreprocessor(scenario_network).network_preprocessing()

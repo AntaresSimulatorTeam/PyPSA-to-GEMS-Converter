@@ -36,7 +36,7 @@ model inheritance yet); see the header of `resources/pypsa_models/pypsa_models.y
 | Modular expansion of Lines and Transformers (`s_nom_extendable` with `s_nom_mod > 0`, MILP) | `line_modular`, `transformer_modular` (the integer module count stays out of `line` / `transformer`, so studies without it remain LPs) |
 | Multi-port Link (`bus2`..`bus4`, `efficiency2`..`efficiency4`, static or time-varying) | `link_multiport` (unused ports left unconnected) |
 | Process (PyPSA ≥ 1.1.0, `rate0`..`rate4`) | `link_multiport` |
-| Ramp limits `ramp_limit_up` / `ramp_limit_down` (static or time-varying), `p_init` | `generator_ramp`, `link_ramp`, `link_multiport_ramp`; `out-of-bounds-processing: drop` in `optim-config.yml` |
+| Ramp limits `ramp_limit_up` / `ramp_limit_down` (static or time-varying), `p_init`; without unit commitment, `ramp_limit_start_up` / `ramp_limit_shut_down` only switch on the ramp-up / ramp-down limit, as in PyPSA | `generator_ramp`, `link_ramp`, `link_multiport_ramp`; `out-of-bounds-processing: drop` in `optim-config.yml` |
 | Non-cyclic storage (`e_cyclic = False`, `cyclic_state_of_charge = False`) with `e_initial` / `state_of_charge_initial` | `store_non_cyclic`, `storage_unit_non_cyclic`; `out-of-bounds-processing: drop` and an explicit initial balance |
 | Snapshot weightings (any positive value, constant or time-varying, columns may differ) | `hours_per_time_step` (`generators` column for generators, `stores` column for storage), `objective_weighting`; a varying column is one shared data series |
 | `standing_loss` with any time step duration | `standing_efficiency = (1 - standing_loss)^hours`, computed by the converter |
@@ -47,7 +47,7 @@ model inheritance yet); see the header of `resources/pypsa_models/pypsa_models.y
 | Infinite fixed capacity (e.g. PyPSA-Eur `co2 atmosphere` store, `e_nom = inf`) | Clamped to `1e11` |
 | GlobalConstraint `primary_energy` (`<=`, `==`, `>=`; any single carrier attribute, `co2_emissions` by default) | `global_constraint_co2_{max,eq,min}`: generators, and `(initial - final level)` of non-cyclic stores and storage units |
 | GlobalConstraint `operational_limit` | `global_constraint_quantity_{max,eq,min}`: generator energy and non-cyclic storage depletion of the carrier |
-| GlobalConstraint `co2_atmosphere` (PyPSA-Eur sector networks) | `global_constraint_quantity_{max,eq,min}`: final level of the non-cyclic stores on buses whose carrier has a non-zero carrier attribute, as PyPSA-Eur's `add_co2_atmosphere_constraint`. **Plain `n.optimize()` ignores this type**: compare with PyPSA run with that `extra_functionality` |
+| GlobalConstraint `co2_atmosphere` (PyPSA-Eur sector networks) | `global_constraint_quantity_max`, one per store: final level of each non-cyclic store on a bus whose carrier has a non-zero carrier attribute, bounded by the constant (always `<=`), as PyPSA-Eur's `add_co2_atmosphere_constraint`. **Plain `n.optimize()` ignores this type**: compare with PyPSA run with that `extra_functionality` |
 | GlobalConstraint `transmission_volume_expansion_limit`, `transmission_expansion_cost_limit` | `global_constraint_capacity_{max,eq,min}`: `length` or `capital_cost` times the capacity of the extendable lines and links of the listed carriers |
 | GlobalConstraint `tech_capacity_expansion_limit` (optionally per `bus`) | `global_constraint_capacity_{max,eq,min}` |
 | Bus `nom_min_<carrier>` / `nom_max_<carrier>` (deprecated in PyPSA 1.0) | `global_constraint_capacity_{min,max}`, one per bus and column |
@@ -83,6 +83,8 @@ The **Path** column says what support would take: *variant model* — possible t
 | `transmission_losses` (`n.optimize()` argument) | Not stored in the network | No | Variant model (piecewise-linear loss approximation) |
 | `extra_functionality` (e.g. PyPSA-Eur operational reserves, battery charger ratios, renewable targets) | Not stored in the network | No | Case by case |
 | Sub-network AC/DC topology | Not used in DC LOPF | No — ignored | — |
+| Extendable Lines / Transformers (`s_nom_extendable`) in a multi-scenario network | The Benders split has no line capacity in the master, so each scenario would get its own capacity | Yes — `ValueError` | Line and transformer capacities in the Benders master |
+| Hybrid Antares study (multi-scenario) longer than 168 hours with storage, ramp limits, `e_sum_*` or `primary_energy` / `operational_limit` / `co2_atmosphere` | Antares solves it one week at a time: each week would get the whole quota, and storage could not carry energy between weeks | Yes — hybrid study not written (warning); `systems/` is still written | GEMS roadmap: inter-block constraints |
 
 ### GlobalConstraints
 
@@ -93,6 +95,7 @@ The **Path** column says what support would take: *variant model* — possible t
 | `investment_period` set | Investment periods | Yes — `ValueError` | GEMS roadmap: custom sets and dimensions |
 | `transmission_expansion_cost_limit` with `fom_cost` on a line or link | The limit weighs capacities by the capital cost without `fom_cost`, the GEMS models carry the periodized cost | Yes — `ValueError` | Variant model (extra parameter) |
 | Multi-scenario Benders (Antares-Xpansion) with `primary_energy`, `operational_limit` or `co2_atmosphere` | These constraints sum over all time steps of a scenario: fine in a frontal or per-scenario subproblem, not across decomposed blocks | No | GEMS roadmap: inter-block constraints |
+| Type, sense, `carrier_attribute` or `bus` varying between scenarios | One GEMS component per global constraint; only `constant` may vary | Yes — `ValueError` | — |
 
 ### Unsupported Parameters per Component
 
@@ -101,7 +104,7 @@ The **Path** column says what support would take: *variant model* — possible t
 | Parameter | Note | Enforced | Path |
 |---|---|---|---|
 | `marginal_cost_quadratic` | Quadratic cost | Yes — `ValueError` | Non-linear (GEMS is linear); a piecewise-linear approximation needs custom sets |
-| `committable` and `start_up_cost`, `shut_down_cost`, `stand_by_cost`, `min_up_time`, `min_down_time`, `up_time_before`, `down_time_before`, `ramp_limit_start_up`, `ramp_limit_shut_down` | Unit commitment (MILP) | Yes — `ValueError` | Open PR #117 (issue #110); GEMS supports integer variables |
+| `committable` and `start_up_cost`, `shut_down_cost`, `stand_by_cost`, `min_up_time`, `min_down_time`, `up_time_before`, `down_time_before` | Unit commitment (MILP) | Yes — `ValueError` | Open PR #117 (issue #110); GEMS supports integer variables |
 | `maintainable`, `maintenance_*` | Maintenance scheduling (MILP, PyPSA ≥ 1.3.0) | Yes — `ValueError` | Variant model (integer variables) |
 | `p_nom_mod` on extendable components | Modular expansion (MILP) | Yes — `ValueError` | Variant model, as `line_modular` / `transformer_modular` do |
 | `p_set` | Fixed dispatch (`p = p_set` where set) | Yes — `ValueError` | Variant model with a mask series |

@@ -76,6 +76,27 @@ def test_converter_deterministic_study() -> None:
     assert not (Path("tmp") / "test_two" / "Simple_Network").is_dir()
 
 
+@pytest.mark.parametrize(("with_store", "hybrid_written"), [(False, True), (True, False)])
+def test_hybrid_study_longer_than_a_week_is_skipped_when_time_steps_are_coupled(
+    with_store: bool, hybrid_written: bool, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Antares solves the hybrid study one week at a time: storage could not carry energy between weeks."""
+    network = Network(name="Two_Weeks", snapshots=range(336))
+    network.add("Bus", "bus", v_nom=1)
+    network.add("Load", "load", bus="bus", p_set=100)
+    network.add("Generator", "gen", bus="bus", p_nom=200, marginal_cost=50)
+    if with_store:
+        network.add("Store", "store", bus="bus", e_nom=100, e_cyclic=True)
+    network.set_scenarios({"low": 0.5, "high": 0.5})
+
+    with caplog.at_level(logging.WARNING):
+        PyPSAStudyConverter(network, tmp_path / "study", "csv").to_gems_study()
+
+    assert (tmp_path / "study" / "Two_Weeks").is_dir() is hybrid_written
+    assert ("store couple the time steps" in caplog.text) is not hybrid_written
+    assert (tmp_path / "study" / "systems" / "input" / "system.yml").is_file()
+
+
 def test_converter_single_scenario_investment_study_is_solved_by_antares_modeler() -> None:
     """One scenario: antares-modeler solves capacities and operation in one problem, with any solver."""
     network = Network(name="Simple_Network", snapshots=range(168))

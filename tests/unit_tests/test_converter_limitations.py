@@ -119,6 +119,20 @@ def _inactive_in_one_scenario(n: Network) -> None:
     n.generators.loc[("high", "gen"), "active"] = False
 
 
+def _sense_varying_between_scenarios(n: Network) -> None:
+    n.add("GlobalConstraint", "co2", type="primary_energy", carrier_attribute="co2_emissions", constant=1.0)
+    n.set_scenarios({"low": 0.5, "high": 0.5})
+    n.global_constraints.loc[("high", "co2"), "sense"] = ">="
+
+
+def _extendable_in_multi_scenario(component: str, name: str) -> Callable[[Network], None]:
+    def apply(n: Network) -> None:
+        getattr(n.components, _COMPONENTS[component]).static.loc[name, "s_nom_extendable"] = True
+        n.set_scenarios({"low": 0.5, "high": 0.5})
+
+    return apply
+
+
 ERROR_CASES: list[tuple[str, Callable[[Network], None], str]] = [
     ("link-bus5", _add_bus5, "Links with bus5"),
     ("phase-shift", _set("phase_shift", 10.0, "Transformer", "trafo"), "Transformers with phase_shift"),
@@ -155,6 +169,13 @@ ERROR_CASES: list[tuple[str, Callable[[Network], None], str]] = [
     ("committable-link", _set("committable", True, "Link", "link"), "Links with committable"),
     ("two-primary-energy-attributes", _two_primary_energy_attributes, "several carrier attributes"),
     ("inactive-in-one-scenario", _inactive_in_one_scenario, "active in some scenarios only"),
+    ("glc-sense-by-scenario", _sense_varying_between_scenarios, "GlobalConstraints with sense varying.*: co2"),
+    ("extendable-line-multi-scenario", _extendable_in_multi_scenario("Line", "line"), "Lines with s_nom_extendable"),
+    (
+        "extendable-trafo-multi-scenario",
+        _extendable_in_multi_scenario("Transformer", "trafo"),
+        "Transformers with s_nom_extendable",
+    ),
 ]
 
 # Features the converter used to reject and now models: the conversion must go through.
@@ -164,6 +185,8 @@ SUPPORTED_CASES: list[tuple[str, Callable[[Network], None]]] = [
     ("ramp-up", _set("ramp_limit_up", 0.5)),
     ("ramp-down-link", _set("ramp_limit_down", 0.5, "Link", "link")),
     ("ramp-up-series", _ramp_series),
+    ("ramp-start-up", _set("ramp_limit_start_up", 0.5)),
+    ("ramp-shut-down-link", _set("ramp_limit_shut_down", 0.5, "Link", "link")),
     ("p-init", _set("p_init", 20.0)),
     ("p-nom-set-extendable", _set("p_nom_set", 50.0, extendable=True)),
     ("e-nom-set-extendable", _set("e_nom_set", 5.0, "Store", "store", extendable=True)),
