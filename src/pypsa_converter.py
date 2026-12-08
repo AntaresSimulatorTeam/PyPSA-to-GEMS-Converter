@@ -15,6 +15,7 @@ import math
 import shutil
 from pathlib import Path
 
+import numpy as np
 from pypsa import Network
 
 from src.antares_hybrid_writer import AntaresHybridStudyWriter
@@ -166,6 +167,17 @@ class PyPSAStudyConverter:
                 n_timesteps,
             )
             return None
+        coupling = self._time_coupling(used_model_ids)
+        if n_timesteps > 168 and coupling:
+            # Antares solves the hybrid study one week at a time: each week would get the whole horizon's quota,
+            # and storage could not carry energy from one week to the next.
+            self.logger.warning(
+                "Horizon has %s timesteps (more than one week) and %s couple the time steps. "
+                "Skipping the Antares hybrid study, which is solved one week at a time. GEMS systems/ is still written.",
+                n_timesteps,
+                ", ".join(coupling),
+            )
+            return None
 
         # A "/" in the network name (PyPSA-Eur names hold URLs) would nest the study folder.
         study_name = str(self.pypsa_network.name).replace("/", "_")
@@ -175,6 +187,25 @@ class PyPSAStudyConverter:
             n_scenarios=len(self.scenario_weightings),
             optim_config=build_hybrid_optim_config(self.pypsalib_id, used_model_ids),
         )
+
+    def _time_coupling(self, used_model_ids: set[str]) -> list[str]:
+        """What links the time steps over the horizon: storage, ramp limits, e_sum_* and global constraints
+        summed over time."""
+        models = {model_id.split(".")[-1] for model_id in used_model_ids}
+        coupling = sorted(m for m in models if m.startswith(("store", "storage_unit")) or m.endswith("_ramp"))
+        generators = self.pypsa_network.components.generators.static
+        for attr in ("e_sum_min", "e_sum_max"):
+            if len(generators) > 0 and attr in generators.columns and np.isfinite(generators[attr].astype(float)).any():
+                coupling.append(f"generator {attr}")
+        summed = sorted(
+            {
+                data.pypsa_type
+                for data in self.pypsa_globalconstraints_data.values()
+                if data.gems_model_id.startswith(("global_constraint_co2", "global_constraint_quantity"))
+            }
+        )
+        coupling += [f"{constraint_type} global constraints" for constraint_type in summed]
+        return coupling
 
     def to_gems_study(self) -> None:
         """Main function, to export PyPSA as Gems study"""

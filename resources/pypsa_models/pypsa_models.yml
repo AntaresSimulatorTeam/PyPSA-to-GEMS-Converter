@@ -498,9 +498,8 @@ library:
         #Attributes not listed here are handled as in line.
       variables:
         - id: n_mod
-          #Number of installed modules.
+          #Number of installed modules (the installed capacity is bounded by the capacity_max constraint).
           lower-bound: 0
-          upper-bound: s_nom_max
           variable-type: integer
           time-dependent: false
           scenario-dependent: false
@@ -667,9 +666,8 @@ library:
         #Attributes not listed here are handled as in transformer.
       variables:
         - id: n_mod
-          #Number of installed modules.
+          #Number of installed modules (the installed capacity is bounded by the capacity_max constraint).
           lower-bound: 0
-          upper-bound: s_nom_max
           variable-type: integer
           time-dependent: false
           scenario-dependent: false
@@ -1228,8 +1226,9 @@ library:
           lower-bound: 0
           upper-bound: max_hours * p_nom_max
         - id: spill
+          #PyPSA only spills where the inflow is positive.
           lower-bound: 0
-          upper-bound: inflow
+          upper-bound: max(inflow, 0)
       ports:
         - id: p_balance_port
           type: flow
@@ -1343,8 +1342,9 @@ library:
           lower-bound: 0
           upper-bound: max_hours * p_nom_max
         - id: spill
+          #PyPSA only spills where the inflow is positive.
           lower-bound: 0
-          upper-bound: inflow
+          upper-bound: max(inflow, 0)
       ports:
         - id: p_balance_port
           type: flow

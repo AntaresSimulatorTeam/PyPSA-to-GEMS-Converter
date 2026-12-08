@@ -91,7 +91,9 @@ PyPSA Network (deep-copied)
 
 **Shared data series:** parameters equal for every component (a time-varying `snapshot_weightings` column, the last-time-step indicator) are written once (`GemsStudyWriter.write_shared_series()`) and referenced by every component through `PyPSAComponentData.shared_params`, instead of one file per component.
 
-**Global constraints:** one GEMS component per PyPSA GlobalConstraint (whatever the number of scenarios, with a scenario-dependent `quota`), connected to the ports of the components PyPSA sums: `global_constraint_co2_*` (`primary_energy`), `global_constraint_quantity_*` (`operational_limit`, PyPSA-Eur `co2_atmosphere`), `global_constraint_capacity_*` (transmission expansion limits, `tech_capacity_expansion_limit`, bus `nom_min_`/`nom_max_<carrier>`). A constraint with no contributor is skipped, as PyPSA does; an unknown type is ignored with a warning, as PyPSA ignores it.
+**Global constraints:** one GEMS component per PyPSA GlobalConstraint (whatever the number of scenarios, with a scenario-dependent `quota`), connected to the ports of the components PyPSA sums: `global_constraint_co2_*` (`primary_energy`), `global_constraint_quantity_*` (`operational_limit`; PyPSA-Eur `co2_atmosphere`, one `<=` component per store, as PyPSA-Eur bounds each store), `global_constraint_capacity_*` (transmission expansion limits, `tech_capacity_expansion_limit`, bus `nom_min_`/`nom_max_<carrier>`). A constraint with no contributor is skipped, as PyPSA does; an unknown type is ignored with a warning, as PyPSA ignores it. Only `constant` may vary between scenarios.
+
+**Hybrid study limits:** Antares solves the hybrid study one week at a time, so it is not written when the horizon is longer than 168 hours and something couples the time steps (storage, ramp limits, `e_sum_*`, global constraints summed over time); extendable lines and transformers are rejected in multi-scenario networks (no line capacity in the Benders master).
 
 ### Key design decisions
 

@@ -155,8 +155,9 @@ class PyPSAPreprocessor:
         if not rename_map:
             return
 
-        # Rename static index
-        component.static.rename(index=rename_map, inplace=True)
+        # Rename the component level only: a scenario may have the same name as a component.
+        level = index.nlevels - 1 if isinstance(index, pd.MultiIndex) else None
+        component.static.rename(index=rename_map, level=level, inplace=True)
 
         # Rename dynamic columns (each key in dynamic is an attribute, value is DataFrame)
         for key in component.dynamic:
@@ -289,29 +290,38 @@ class PyPSAPreprocessor:
     def _prepare_ramp_limits(self, component_type: str) -> None:
         """Parameters of the *_ramp models, and the has_ramp_limit column used to route components to them.
 
-        PyPSA constrains the ramp where ramp_limit_up / ramp_limit_down is set (not NaN), at every snapshot but
-        the first, and at the first one only when p_init is set. The *_active flags carry where limits are set,
-        and the limits are set to 1 elsewhere so the GEMS constraint, multiplied by 0, is always satisfied.
+        PyPSA constrains the ramp up where ramp_limit_up or ramp_limit_start_up is set (not NaN), and the ramp
+        down where ramp_limit_down or ramp_limit_shut_down is set, at every snapshot but the first, and at the
+        first one only when p_init is set. Without unit commitment, the limit is ramp_limit_up / ramp_limit_down,
+        1 when NaN. The *_active flags carry where limits apply, and the limits are set to 1 elsewhere so the GEMS
+        constraint, multiplied by 0, is always satisfied.
         """
         component = getattr(self.pypsa_network.components, component_type)
         df = component.static
         if len(df) == 0:
             return
         has_ramp = pd.Series(False, index=df.index)
-        for attr in ("ramp_limit_up", "ramp_limit_down"):
+        for attr, start_or_shut in (
+            ("ramp_limit_up", "ramp_limit_start_up"),
+            ("ramp_limit_down", "ramp_limit_shut_down"),
+        ):
             flag = attr.replace("ramp_limit_", "ramp_") + "_active"
             if attr not in df.columns:
                 df[attr] = np.nan
-            has_ramp |= df[attr].notna()
+            # Without unit commitment PyPSA only reads the start-up / shut-down limit to decide whether to constrain.
+            forced = df[start_or_shut].notna() if start_or_shut in df.columns else pd.Series(False, index=df.index)
+            has_ramp |= df[attr].notna() | forced
             dynamic = component.dynamic.get(attr)
             if dynamic is not None and not dynamic.empty:
                 varying = dynamic.notna().any(axis=0)
                 has_ramp |= pd.Series(df.index.isin(dynamic.columns[varying.to_numpy()]), index=df.index)
                 dense = self.pypsa_network.get_switchable_as_dense(RAMP_COMPONENTS[component_type], attr)
-                write_component_frame(self.pypsa_network, component_type, flag, dense.notna().astype(float))
+                dense = dense.reindex(columns=df.index)
+                active = dense.notna() | forced.to_numpy()[None, :]
+                write_component_frame(self.pypsa_network, component_type, flag, active.astype(float))
                 write_component_frame(self.pypsa_network, component_type, attr, dense.fillna(1.0))
             else:
-                df[flag] = df[attr].notna().astype(float)
+                df[flag] = (df[attr].notna() | forced).astype(float)
                 df[attr] = df[attr].fillna(1.0)
         if "p_init" not in df.columns:
             df["p_init"] = np.nan

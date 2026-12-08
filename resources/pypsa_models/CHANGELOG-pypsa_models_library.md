@@ -39,6 +39,10 @@ whose options change the equations maps onto several close models; the converter
   `snapshot_weightings.stores` for storage models (they no longer need to be equal), and may vary over time.
 - **Fixed** `storage_unit` — charging was bounded by `p_max_pu * p_nom`; PyPSA bounds it by `-p_min_pu * p_nom`.
   Results change for storage units whose `p_min_pu` differs from `-p_max_pu`.
+- **Fixed** `storage_unit`, `storage_unit_non_cyclic` — `spill` is bounded by `max(inflow, 0)`, as PyPSA only spills
+  where the inflow is positive: a negative inflow made the bounds inconsistent.
+- **Fixed** `line_modular`, `transformer_modular` — the module count `n_mod` was bounded by `s_nom_max` (MVA); the
+  installed capacity stays bounded by the `capacity_max` constraint.
 - **Changed** `bus` — `theta_min` / `theta_max` declare their time and scenario dependence (GemsPy >= 0.3.0 makes
   undeclared parameters time- and scenario-dependent).
 - **Added** `line_modular`, `transformer_modular` — modular expansion (integer number of `s_nom_mod` modules), moved

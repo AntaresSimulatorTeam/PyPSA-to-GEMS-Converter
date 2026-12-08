@@ -497,7 +497,7 @@ class PyPSARegister:
         names = _names(glcs.index)
         for name in names.unique():
             rows = glcs[names == name]
-            glc = rows.iloc[0]
+            glc = rows.iloc[0]  # type, sense and attributes are the same in every scenario (converter limitations)
             constraint_type = str(glc["type"])
             if constraint_type not in SUPPORTED_GLOBAL_CONSTRAINT_TYPES:
                 continue  # Ignored with a warning by check_converter_limitations, as PyPSA ignores it
@@ -510,7 +510,17 @@ class PyPSARegister:
             elif constraint_type == "operational_limit":
                 family, contributors = "quantity", self._operational_limit_contributors(attribute)
             elif constraint_type == "co2_atmosphere":
-                family, contributors = "quantity", self._co2_atmosphere_contributors(attribute)
+                # PyPSA-Eur bounds the final level of each store on its own, always with <=.
+                for store_id, port in self._co2_atmosphere_contributors(attribute):
+                    self._add_global_constraint(
+                        f"global_constraint_{str(name).replace(' ', '_')}_{store_id}",
+                        "quantity",
+                        "<=",
+                        quota,
+                        [(store_id, port)],
+                        constraint_type,
+                    )
+                continue
             elif constraint_type == "transmission_volume_expansion_limit":
                 contributors = self._transmission_contributors(_parse_carriers(attribute), "expansion_volume_port")
             elif constraint_type == "transmission_expansion_cost_limit":

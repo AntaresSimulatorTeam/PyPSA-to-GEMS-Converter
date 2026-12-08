@@ -158,6 +158,24 @@ def test_non_cyclic_storage_unit() -> None:
     _assert_same_objective(n, "sector_non_cyclic_storage_unit")
 
 
+def test_negative_inflow() -> None:
+    """A negative inflow drains the storage unit: PyPSA spills only where the inflow is positive."""
+    n = _base("negative_inflow")
+    n.add("Generator", "gen", bus="elec", p_nom=150, marginal_cost=[10, 50, 10, 50, 10, 80, 60, 10])
+    n.add(
+        "StorageUnit",
+        "hydro",
+        bus="elec",
+        p_nom=40,
+        max_hours=5,
+        inflow=[5, -3, 10, -4, 5, 20, -2, 0],
+        spill_cost=1,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=50,
+    )
+    _assert_same_objective(n, "sector_negative_inflow")
+
+
 def test_ramp_limits() -> None:
     """Generator ramps from p_init, a time-varying ramp limit, an extendable ramped generator and a ramped link."""
     n = _base("ramps")
@@ -182,6 +200,27 @@ def test_ramp_limits() -> None:
         "Link", "interco", bus0="other", bus1="elec", p_nom=100, efficiency=0.95, ramp_limit_up=0.3, ramp_limit_down=0.3
     )
     _assert_same_objective(n, "sector_ramp_limits")
+
+
+def test_start_up_and_shut_down_limits_switch_on_the_ramp_limit() -> None:
+    """Without unit commitment, PyPSA constrains p[t] - p[t-1] by ramp_limit_up (1 when unset) * p_nom as soon as
+    ramp_limit_start_up is set: binding on a bidirectional link that would swing from -p_nom to p_nom."""
+    n = _base("start_up_ramp")
+    n.add("Bus", "other", carrier="AC")
+    n.add("Load", "other load", bus="other", p_set=LOAD[::-1])
+    n.add("Generator", "gen", bus="elec", p_nom=500, marginal_cost=[1, 100, 1, 100, 1, 100, 1, 100])
+    n.add("Generator", "other gen", bus="other", p_nom=500, marginal_cost=[100, 1, 100, 1, 100, 1, 100, 1])
+    n.add(
+        "Link",
+        "interco",
+        bus0="elec",
+        bus1="other",
+        p_nom=60,
+        p_min_pu=-1,
+        ramp_limit_start_up=0.5,
+        ramp_limit_shut_down=0.5,
+    )
+    _assert_same_objective(n, "sector_start_up_ramp")
 
 
 @pytest.mark.parametrize(
@@ -240,8 +279,8 @@ def _co2_atmosphere_constraint(n: Network, snapshots: Any) -> None:
     for name, glc in n.global_constraints.query('type == "co2_atmosphere"').iterrows():
         emissions = n.carriers.query(f"{glc.carrier_attribute} != 0")[glc.carrier_attribute]
         stores = n.stores[n.stores.bus.map(n.buses.carrier).isin(emissions.index) & ~n.stores.e_cyclic]
-        lhs = n.model["Store-e"].loc[snapshots[-1], stores.index].sum()
-        n.model.add_constraints(lhs, {"<=": "<=", "==": "=", ">=": ">="}[glc.sense], glc.constant, name=f"GC-{name}")
+        # One bound per store, always <=, whatever the sense.
+        n.model.add_constraints(n.model["Store-e"].loc[snapshots[-1], stores.index] <= glc.constant, name=f"GC-{name}")
 
 
 def test_co2_atmosphere() -> None:
@@ -271,6 +310,20 @@ def test_co2_atmosphere() -> None:
         constant=60,
     )
     _assert_same_objective(n, "sector_co2_atmosphere", extra_functionality=_co2_atmosphere_constraint)
+
+
+def test_co2_atmosphere_bounds_each_store() -> None:
+    """Two CO2 stores: PyPSA-Eur bounds the final level of each one, not their sum."""
+    n = _base("co2atm2")
+    n.add("Bus", "gas", carrier="gas")
+    n.add("Generator", "gas supply", bus="gas", p_nom=1000, marginal_cost=20)
+    n.add("Generator", "backup", bus="elec", p_nom=1000, marginal_cost=500)
+    for i in (1, 2):
+        n.add("Bus", f"co2 {i}", carrier="co2")
+        n.add("Store", f"co2 {i}", bus=f"co2 {i}", carrier="co2", e_nom=np.inf, e_min_pu=-1)
+        n.add("Link", f"OCGT {i}", bus0="gas", bus1="elec", bus2=f"co2 {i}", efficiency=0.4, efficiency2=0.2, p_nom=100)
+    n.add("GlobalConstraint", "CO2Limit", type="co2_atmosphere", carrier_attribute="co2_emissions", constant=60)
+    _assert_same_objective(n, "sector_co2_atmosphere_each_store", extra_functionality=_co2_atmosphere_constraint)
 
 
 @pytest.mark.parametrize("kind", ["volume", "cost"])

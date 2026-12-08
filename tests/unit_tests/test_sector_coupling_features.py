@@ -217,7 +217,8 @@ def test_non_cyclic_storage_uses_the_shared_last_time_step_indicator(converted: 
 def test_global_constraints_connect_the_components_pypsa_sums(converted: tuple[Path, dict[str, Any]]) -> None:
     _, system = converted
     expected = {
-        "global_constraint_CO2Limit": (
+        # co2_atmosphere: one constraint per store, as PyPSA-Eur.
+        "global_constraint_CO2Limit_store_co2_atmosphere": (
             "global_constraint_quantity_max",
             {("quantity_port", "store_co2_atmosphere", "final_level_port")},
         ),
