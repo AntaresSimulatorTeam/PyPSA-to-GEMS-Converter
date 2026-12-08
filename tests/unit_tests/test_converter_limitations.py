@@ -170,12 +170,6 @@ ERROR_CASES: list[tuple[str, Callable[[Network], None], str]] = [
     ("two-primary-energy-attributes", _two_primary_energy_attributes, "several carrier attributes"),
     ("inactive-in-one-scenario", _inactive_in_one_scenario, "active in some scenarios only"),
     ("glc-sense-by-scenario", _sense_varying_between_scenarios, "GlobalConstraints with sense varying.*: co2"),
-    ("extendable-line-multi-scenario", _extendable_in_multi_scenario("Line", "line"), "Lines with s_nom_extendable"),
-    (
-        "extendable-trafo-multi-scenario",
-        _extendable_in_multi_scenario("Transformer", "trafo"),
-        "Transformers with s_nom_extendable",
-    ),
 ]
 
 # Features the converter used to reject and now models: the conversion must go through.
@@ -203,6 +197,8 @@ SUPPORTED_CASES: list[tuple[str, Callable[[Network], None]]] = [
     ("sign-store", _set("sign", -1.0, "Store", "store")),
     ("non-cyclic-su", _set("cyclic_state_of_charge", False, "StorageUnit", "su")),
     ("non-cyclic-store", _set("e_cyclic", False, "Store", "store")),
+    ("extendable-line-multi-scenario", _extendable_in_multi_scenario("Line", "line")),
+    ("extendable-trafo-multi-scenario", _extendable_in_multi_scenario("Transformer", "trafo")),
 ]
 
 

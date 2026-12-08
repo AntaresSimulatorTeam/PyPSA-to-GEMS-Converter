@@ -60,11 +60,40 @@ def _benders_entry(model: str, variable: str) -> dict[str, Any]:
     }
 
 
+def _branch_entry(model: str, variable: str, master_constraints: tuple[str, ...] = ()) -> dict[str, Any]:
+    """Lines and transformers: no operational cost; the module bounds of the modular variants in the master."""
+    decomposition: dict[str, Any] = {"variables": [{"id": variable, "location": "master-and-subproblems"}]}
+    if master_constraints:
+        decomposition["constraints"] = [{"id": c, "location": "master"} for c in master_constraints]
+    decomposition["objective-contributions"] = [{"id": "capital_objective", "location": "master"}]
+    return {"id": f"{LIBRARY_ID}.{model}", "model-decomposition": decomposition}
+
+
 # Benders split written whatever the models used in the study: every capacity model, plus the global
 # constraints on capacities in the master.
 BENDERS_TEMPLATE = {
     "resolution-mode": "benders-decomposition",
-    "models": [_benders_entry(model, variable) for model, variable in BENDERS_CAPACITY_VARIABLES.items()]
+    "models": [
+        _benders_entry(model, variable)
+        for model, variable in [
+            ("generator", "p_nom"),
+            ("generator_ramp", "p_nom"),
+            ("link", "p_nom"),
+            ("link_ramp", "p_nom"),
+            ("link_multiport", "p_nom"),
+            ("link_multiport_ramp", "p_nom"),
+            ("storage_unit", "p_nom"),
+            ("storage_unit_non_cyclic", "p_nom"),
+            ("store", "e_nom"),
+            ("store_non_cyclic", "e_nom"),
+        ]
+    ]
+    + [
+        _branch_entry("line", "s_nom_opt"),
+        _branch_entry("line_modular", "n_mod", ("capacity_min", "capacity_max")),
+        _branch_entry("transformer", "s_nom_opt"),
+        _branch_entry("transformer_modular", "n_mod", ("capacity_min", "capacity_max")),
+    ]
     + [
         {
             "id": f"{LIBRARY_ID}.{model}",
@@ -255,9 +284,8 @@ def _network(extendable: str | None, n_scenarios: int) -> Network:
         ("generators", 1, StudyType.INVESTMENT_SINGLE_SCENARIO),
         (None, 2, StudyType.OPERATIONAL_MULTI_SCENARIO),
         ("generators", 2, StudyType.INVESTMENT_MULTI_SCENARIO),
-        # Extendable lines don't make a study an investment study (yet).
-        ("lines", 1, StudyType.OPERATIONAL_SINGLE_SCENARIO),
-        ("lines", 2, StudyType.OPERATIONAL_MULTI_SCENARIO),
+        ("lines", 1, StudyType.INVESTMENT_SINGLE_SCENARIO),
+        ("lines", 2, StudyType.INVESTMENT_MULTI_SCENARIO),
     ],
 )
 def test_classify_study(extendable: str | None, n_scenarios: int, expected: StudyType) -> None:

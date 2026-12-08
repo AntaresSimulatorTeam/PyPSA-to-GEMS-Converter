@@ -55,7 +55,6 @@ _RESOLUTION_MODES: dict[StudyType, ResolutionMode] = {
 }
 
 # Capacity variable of each model of pypsa_models.yml that a Benders master decides.
-# Lines and transformers are left out: their extendable capacity doesn't make a study an investment study yet.
 BENDERS_CAPACITY_VARIABLES: dict[str, str] = {
     "generator": "p_nom",
     "generator_ramp": "p_nom",
@@ -67,6 +66,20 @@ BENDERS_CAPACITY_VARIABLES: dict[str, str] = {
     "storage_unit_non_cyclic": "p_nom",
     "store": "e_nom",
     "store_non_cyclic": "e_nom",
+    "line": "s_nom_opt",
+    "line_modular": "n_mod",
+    "transformer": "s_nom_opt",
+    "transformer_modular": "n_mod",
+}
+
+# Capacity models with no operational cost: their only objective contribution is capital_objective.
+CAPITAL_COST_ONLY_MODELS = frozenset({"line", "line_modular", "transformer", "transformer_modular"})
+
+# Constraints on master variables only (bounds of the installed modules): in the master, or Benders could
+# choose a capacity that makes the subproblems infeasible.
+BENDERS_MASTER_MODEL_CONSTRAINTS: dict[str, tuple[str, ...]] = {
+    "line_modular": ("capacity_min", "capacity_max"),
+    "transformer_modular": ("capacity_min", "capacity_max"),
 }
 
 # Global constraints on capacities only: their constraint holds master variables only.
@@ -94,10 +107,17 @@ def benders_capacity_configs(library_id: str) -> list[ModelConfig]:
             id=f"{library_id}.{model}",
             model_decomposition=ModelDecomposition(
                 variables=[DecompositionEntry(id=variable, location=Location.MASTER_AND_SUBPROBLEMS)],
-                objective_contributions=[
-                    DecompositionEntry(id="capital_objective", location=Location.MASTER),
-                    DecompositionEntry(id="operational_objective", location=Location.SUBPROBLEMS),
-                ],
+                constraints=[
+                    DecompositionEntry(id=constraint, location=Location.MASTER)
+                    for constraint in BENDERS_MASTER_MODEL_CONSTRAINTS.get(model, ())
+                ]
+                or None,
+                objective_contributions=[DecompositionEntry(id="capital_objective", location=Location.MASTER)]
+                + (
+                    []
+                    if model in CAPITAL_COST_ONLY_MODELS
+                    else [DecompositionEntry(id="operational_objective", location=Location.SUBPROBLEMS)]
+                ),
             ),
         )
         for model, variable in BENDERS_CAPACITY_VARIABLES.items()
