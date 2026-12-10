@@ -32,7 +32,7 @@ model inheritance yet); see the header of `resources/pypsa_models/pypsa_models.y
 
 | Feature | GEMS model(s) / handling |
 |---|---|
-| Bus, Load (incl. negative or zero `p_set`), Generator, Line, Transformer, Link, StorageUnit, Store | `bus`, `load`, `generator`, `line`, `transformer`, `link`, `storage_unit`, `store` |
+| Bus, Load (incl. negative or zero `p_set`), Generator, Line, Transformer, Link, StorageUnit, Store | `bus`, `load`, `generator`, `line`, `transformer`, `link`, `storage_unit`, `store`; fixed Lines and Transformers use `line_fixed`, `transformer_fixed` (capacity as a parameter, so not in a Benders master) |
 | Modular expansion of Lines and Transformers (`s_nom_extendable` with `s_nom_mod > 0`, MILP) | `line_modular`, `transformer_modular` (the integer module count stays out of `line` / `transformer`, so studies without it remain LPs) |
 | Extendable Lines and Transformers in multi-scenario investment studies | Capacity (`s_nom_opt`, or the module count `n_mod`) decided once in the Benders master, with the module bounds `capacity_min` / `capacity_max` |
 | Multi-port Link (`bus2`..`bus4`, `efficiency2`..`efficiency4`, static or time-varying) | `link_multiport` (unused ports left unconnected) |

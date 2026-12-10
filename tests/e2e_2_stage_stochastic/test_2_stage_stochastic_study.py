@@ -231,8 +231,8 @@ def test_2_stage_stochastic_investment_study_matches_pypsa(
 
 def _build_branch_expansion_network(branch: str) -> Network:
     """Two buses: a cheap generator on b1, an expensive one on b2 with a load of 60 MW in "low" and 140 MW in
-    "high". Built alone, each scenario would choose its own branch capacity (60 or 140 MVA); PyPSA chooses one
-    for both.
+    "high", linked by a fixed 20 MVA branch ("existing") and an extendable one ("branch"). Built alone, each
+    scenario would choose its own extendable capacity (40 or 120 MVA); PyPSA chooses one for both.
 
     branch: "line", "transformer" (continuous capacity) or "line_modular", "transformer_modular" (30 MVA modules,
     at most 100 MVA, so the module limit binds).
@@ -263,6 +263,9 @@ def _build_branch_expansion_network(branch: str) -> Network:
         capital_cost=5000,
         **capacity,
     )
+    # Fixed branch next to the extendable one: it must stay out of the Benders master, where its capacity would
+    # appear only in BOUNDS and Xpansion could not read master.mps.
+    network.add(component, "existing", bus0="b1", bus1="b2", x=0.1, r=0.01, s_nom=20)
     network.set_scenarios({"low": 0.5, "high": 0.5})
     network.loads_t.p_set = pd.DataFrame(
         {("low", "load"): 60.0, ("high", "load"): 140.0}, index=network.snapshots
@@ -272,7 +275,8 @@ def _build_branch_expansion_network(branch: str) -> Network:
 
 @pytest.mark.parametrize("branch", ["line", "transformer", "line_modular", "transformer_modular"])
 def test_extendable_branch_gets_one_capacity_for_all_scenarios(tmp_path: Path, branch: str) -> None:
-    """The branch capacity is a Benders master variable: one value for every scenario, as in PyPSA."""
+    """The extendable branch capacity is a Benders master variable, one value for every scenario as in PyPSA; the
+    fixed branch is not in the master."""
     network = _build_branch_expansion_network(branch)
     study_dir = tmp_path / network.name
     PyPSAStudyConverter(network, study_dir, ".tsv", solver_name="coin").to_gems_study()
@@ -295,4 +299,5 @@ def test_extendable_branch_gets_one_capacity_for_all_scenarios(tmp_path: Path, b
         assert solution["values"][f"{prefix}_branch.n_mod"] * 30 == pytest.approx(pypsa_capacity)
     else:
         assert solution["values"][f"{prefix}_branch.s_nom_opt"] == pytest.approx(pypsa_capacity)
+    assert not [variable for variable in solution["values"] if "existing" in variable]
     assert solution["overall_cost"] == pytest.approx(_get_pypsa_total_objective(network))
