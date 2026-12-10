@@ -659,7 +659,7 @@ wheels = [
 
 [[package]]
 name = "gemspy"
-version = "0.1.3"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "antlr4-python3-runtime" },
@@ -669,13 +669,14 @@ dependencies = [
     { name = "linopy" },
     { name = "numpy" },
     { name = "pandas" },
+    { name = "pyarrow" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "xarray" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fe/e2/8260139805f657cdd5dd2d5f3e02c974c05e4cd3ac83724b6b759c488892/gemspy-0.1.3.tar.gz", hash = "sha256:49325e19f37be1f1b1dc394fab4f29d85b813a95256a5da62756936100c5341a", size = 90736, upload-time = "2026-07-24T09:54:41.674Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8b/8f/b3378235c206fd80ffddad022f120790adb2da96cdc26fa6e39461ff1f8a/gemspy-0.4.0.tar.gz", hash = "sha256:e6c7e5b9a182b32712a07accc8b71ba8c76b6f0fbc1382f18ea66347d95cca29", size = 124049, upload-time = "2026-11-20T12:54:27.865Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/95/d4/208b59a521ba66f75de1e5757401ce029469e4d537ff559602d670f641b3/gemspy-0.1.3-py3-none-any.whl", hash = "sha256:115dd4b344551ab3e4f6cadc68328e9926d01f1297fe1227e25c61b34aebf0bd", size = 120811, upload-time = "2026-07-24T09:54:40.693Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/fc/b9003a9ac06c72438e17572b684739905be68e3748928c9369ffc7442faa/gemspy-0.4.0-py3-none-any.whl", hash = "sha256:1774558b449f364c42a132c2aac20b288de902de69c0c0aa20039c7d26c0d811", size = 160276, upload-time = "2026-11-20T12:54:26.374Z" },
 ]
 
 [[package]]
@@ -2145,7 +2146,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "gemspy", specifier = "==0.1.3" },
+    { name = "gemspy", specifier = "==0.4.0" },
     { name = "highspy", specifier = ">=1.5.0" },
     { name = "ipykernel", specifier = ">=7.3.0" },
     { name = "mypy", specifier = ">=1.15.0" },

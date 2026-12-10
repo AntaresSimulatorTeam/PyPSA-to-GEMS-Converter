@@ -28,7 +28,8 @@ Column           Where PyPSA reads it
 Each GEMS model reads the column PyPSA reads for the same component: ``hours_per_time_step`` is
 ``generators`` for generator models and ``stores`` for storage models, and ``objective_weighting`` is
 ``objective`` everywhere. The columns may differ from each other and may vary over snapshots (temporal
-clustering, segmentation): a constant column is written as a scalar, a varying one as a time series.
+clustering, segmentation): a constant column is written as a scalar, a varying one as a single data series
+shared by every component.
 
 The granularity is read from ``snapshot_weightings`` only, never inferred from the snapshot index:
 PyPSA itself treats a weighting of 1 as one hour whatever the index says.
@@ -81,27 +82,30 @@ def resolve_time_weights(pypsa_network: Network) -> None:
     """
     weightings = pypsa_network.snapshot_weightings
     for column in sorted(_relevant_columns(pypsa_network)):
-        values = weightings[column]
+        values = weightings[column].astype(float)
         if not np.isfinite(values).all():
-            raise ValueError(
-                f"Converter supports only finite snapshot weightings, but 'snapshot_weightings.{column}' "
-                f"contains NaN or infinite values."
-            )
+            raise ValueError(f"snapshot_weightings.{column} with NaN or infinite values (only finite weightings)")
         if column == "objective":
             if (values < 0).any():
                 raise ValueError(
-                    "Converter supports only non-negative snapshot weightings, but "
-                    f"'snapshot_weightings.objective' has a minimum of {values.min()}."
+                    f"snapshot_weightings.objective with negative values (minimum {values.min()}; "
+                    "only non-negative weightings)"
                 )
         elif (values <= 0).any():
             raise ValueError(
-                f"Converter supports only a positive time step duration, but 'snapshot_weightings.{column}' "
-                f"has a minimum of {values.min()}."
+                f"snapshot_weightings.{column} with non-positive time step durations (minimum {values.min()}; "
+                "only positive durations)"
             )
 
 
+# Tight enough that weightings that really vary are not written as a constant (PyPSA uses the exact values),
+# loose enough to ignore floating-point rounding such as 0.1 + 0.2 vs 0.3.
+_CONSTANT_RTOL = 1e-12
+
+
 def _is_constant(values: pd.Series) -> bool:
-    return bool(np.isclose(values, values.iloc[0]).all())
+    """Constant over snapshots, up to floating-point rounding."""
+    return bool(np.isclose(values, values.iloc[0], rtol=_CONSTANT_RTOL, atol=0.0).all())
 
 
 def shared_series_key(column: str) -> str:
@@ -132,11 +136,11 @@ def add_time_weights(pypsa_network: Network) -> dict[str, dict[str, str]]:
 
 
 def time_weight_series(pypsa_network: Network) -> dict[str, list[float]]:
-    """Values of every time-varying snapshot_weightings column, keyed by shared series key."""
+    """Values of every time-varying snapshot_weightings column the network reads, keyed by shared series key."""
     weightings = pypsa_network.snapshot_weightings
     return {
         shared_series_key(column): weightings[column].astype(float).tolist()
-        for column in weightings.columns
+        for column in sorted(_relevant_columns(pypsa_network))
         if not _is_constant(weightings[column].astype(float))
     }
 
@@ -152,7 +156,9 @@ def write_component_frame(pypsa_network: Network, component_type: str, param: st
     frame = frame.reindex(columns=static.index)
     first = frame.iloc[0]
     static[param] = first.to_numpy()
-    varying = ~np.isclose(frame.to_numpy(), first.to_numpy()[None, :], equal_nan=True).all(axis=0)
+    varying = ~np.isclose(
+        frame.to_numpy(), first.to_numpy()[None, :], rtol=_CONSTANT_RTOL, atol=0.0, equal_nan=True
+    ).all(axis=0)
     if varying.any():
         dynamic = frame.loc[:, varying]
         dynamic.columns.names = static.index.names

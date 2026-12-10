@@ -1067,3 +1067,70 @@ def test_objective_weighting_decoupled() -> None:
         get_gems_study_objective("granularity_decoupled_objective"),
         rel_tol=1e-6,
     )
+
+
+SEGMENTED = [1.0, 2.0, 3.0, 2.0, 1.0, 3.0, 2.0, 1.0]
+
+
+@pytest.mark.parametrize(
+    "weightings, study_name",
+    [
+        # Segmented time: one duration per snapshot, shared by all three columns.
+        ({"objective": SEGMENTED, "stores": SEGMENTED, "generators": SEGMENTED}, "granularity_segmented"),
+        # Each column different: storage at a constant 2 h, generators and objective varying differently.
+        (
+            {"objective": [5.0, 5.0, 10.0, 10.0, 5.0, 5.0, 10.0, 10.0], "stores": 2.0, "generators": SEGMENTED},
+            "granularity_differing_columns",
+        ),
+    ],
+)
+def test_time_varying_and_differing_weightings(weightings: dict[str, float | list[float]], study_name: str) -> None:
+    # Every place PyPSA reads a weighting: generator e_sum_max and CO2 emissions (generators), Store and
+    # StorageUnit balances including their standing losses (stores), and the operational costs (objective).
+    network = Network(name="WeightingsDemo", snapshots=[i for i in range(8)])
+    for column, values in weightings.items():
+        network.snapshot_weightings[column] = values
+    network.add("Carrier", "gas", co2_emissions=0.5)
+    network.add("Bus", "town", v_nom=1)
+    network.add("Bus", "windfarm", v_nom=1)
+    network.add("Load", "demand", bus="town", p_set=[10, 30, 5, 40, 10, 35, 5, 20], q_set=0)
+    network.add(
+        "Generator",
+        "gas",
+        bus="town",
+        carrier="gas",
+        p_nom=45,
+        marginal_cost=[10, 50, 10, 60, 10, 55, 10, 30],
+        e_sum_max=900,
+    )
+    network.add(
+        "Generator",
+        "wind",
+        bus="windfarm",
+        p_nom_extendable=True,
+        capital_cost=30,
+        p_max_pu=[0.9, 0.1, 0.8, 0.2, 0.7, 0.1, 0.9, 0.3],
+    )
+    network.add("Link", "cable", bus0="windfarm", bus1="town", p_nom=30, marginal_cost=1)
+    network.add(
+        "Store", "battery", bus="town", e_nom_extendable=True, capital_cost=2, standing_loss=0.02, e_cyclic=True
+    )
+    network.add(
+        "StorageUnit",
+        "hydro",
+        bus="town",
+        p_nom=10,
+        max_hours=4,
+        standing_loss=0.01,
+        marginal_cost_storage=0.1,
+        cyclic_state_of_charge=True,
+    )
+    network.add("GlobalConstraint", "co2_budget", sense="<=", constant=200, carrier_attribute="co2_emissions")
+
+    PyPSAStudyConverter(
+        pypsa_network=network, study_dir=current_dir / "tmp" / study_name, series_file_format=".tsv"
+    ).to_gems_study()
+    network.optimize()
+    assert math.isclose(
+        network.objective + network.objective_constant, get_gems_study_objective(study_name), rel_tol=1e-6
+    )

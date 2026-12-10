@@ -32,11 +32,6 @@ whose options change the equations maps onto several close models; the converter
   `nom_min_<carrier>` / `nom_max_<carrier>`). `quota` is now scenario-dependent.
 - **Added** `length` to `line` and `link` (transmission volume limits), `sign` to the `store` / `storage_unit`
   power port definitions.
-- **Changed** `store`, `storage_unit` — `standing_loss` replaced by `standing_efficiency`, computed by the converter as
-  `(1 - standing_loss)^hours_per_time_step`: Antares Modeler rejects non-constant exponents, which time-varying
-  snapshot weightings require. Results are unchanged.
-- **Changed** `hours_per_time_step` comes from `snapshot_weightings.generators` for generator models and
-  `snapshot_weightings.stores` for storage models (they no longer need to be equal), and may vary over time.
 - **Fixed** `storage_unit` — charging was bounded by `p_max_pu * p_nom`; PyPSA bounds it by `-p_min_pu * p_nom`.
   Results change for storage units whose `p_min_pu` differs from `-p_max_pu`.
 - **Fixed** `storage_unit` — `spill` is bounded by `max(inflow, 0)`, as PyPSA only spills where the inflow is
@@ -52,13 +47,22 @@ whose options change the equations maps onto several close models; the converter
 
 ---
 
-## [2.1.0] — 2026-08-22
+## [2.2.0] — 2026-12-07
 
-- **Added** `hours_per_time_step` to `generator`, `storage_unit` and `store` — number of hours represented by one time step (PyPSA `snapshot_weightings.stores` / `.generators`)
-- **Added** `objective_weighting` to `generator`, `link`, `storage_unit` and `store` — number of hours a time step represents in the objective (PyPSA `snapshot_weightings.objective`), which may differ from `hours_per_time_step` when operational costs are annualised over representative periods
-- **Changed** `generator` — `e_sum_min`/`e_sum_max` constraints and the `emission_port` definition now weight `p` by `hours_per_time_step`
-- **Changed** `storage_unit` — `state_of_charge_balance` now applies `(1 - standing_loss)^hours_per_time_step` and weights charge, discharge, inflow and spill by `hours_per_time_step`
-- **Changed** `store` — `energy_balance` now applies `(1 - standing_loss)^hours_per_time_step` and weights `p` by `hours_per_time_step`
+- **Added** `hours_per_time_step` to `generator`, `storage_unit` and `store` — number of hours represented by one
+  time step, from PyPSA `snapshot_weightings.generators` for `generator` and `snapshot_weightings.stores` for
+  `storage_unit` and `store`, so the two columns may differ
+- **Added** `objective_weighting` to `generator`, `link`, `storage_unit` and `store` — number of hours a time step
+  represents in the objective (PyPSA `snapshot_weightings.objective`), which may differ from `hours_per_time_step`
+  when operational costs are annualised over representative periods
+- Both parameters are time-dependent: a scalar when the PyPSA weighting is constant, a data series when it varies
+  over time steps (temporal clustering, segmentation)
+- **Changed** `generator` — `e_sum_min`/`e_sum_max` constraints and the `emission_port` definition now weight `p` by
+  `hours_per_time_step`
+- **Changed** `storage_unit`, `store` — `standing_loss` replaced by `standing_efficiency`, computed by the converter as
+  `(1 - standing_loss)^hours_per_time_step`, since Antares Modeler only accepts constant exponents.
+  `state_of_charge_balance` (`storage_unit`) and `energy_balance` (`store`) apply it and weight charge, discharge,
+  inflow, spill and `p` by `hours_per_time_step`
 - **Changed** all `operational_objective` contributions are now weighted by `objective_weighting`
 
 All expressions reduce to the previous ones when both parameters equal 1, so results are unchanged for

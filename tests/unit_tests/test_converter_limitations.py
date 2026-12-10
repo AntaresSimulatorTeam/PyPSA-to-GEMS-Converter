@@ -313,3 +313,14 @@ def test_inactive_components_are_left_out_of_the_study(tmp_path: Path) -> None:
     assert "generator_gen" not in system
     assert "line_line" not in system
     assert "storage_unit_su" in system
+
+
+def test_unsupported_snapshot_weightings_are_reported_with_the_other_limitations(tmp_path: Path) -> None:
+    """Snapshot weightings are supported (src/time_granularity.py); invalid ones join the limitation report."""
+    network = _network()
+    network.snapshot_weightings["objective"] = [1.0, float("nan"), 1.0, 1.0]
+    _set("marginal_cost_quadratic", 0.5)(network)
+    with pytest.raises(ValueError) as error:
+        _convert(network, tmp_path)
+    assert "snapshot_weightings.objective with NaN or infinite values" in str(error.value)
+    assert "Generators with marginal_cost_quadratic" in str(error.value)
