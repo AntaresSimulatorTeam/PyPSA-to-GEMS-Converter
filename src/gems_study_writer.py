@@ -83,6 +83,15 @@ class GemsStudyWriter:
                 system_name,
             )
         )
+        # parameters shared by every component reference the series written by write_shared_series
+        if pypsa_components_data.shared_params and len(constant_data) > 0:
+            for component in constant_data["component"].unique(maintain_order=True).to_list():
+                for param, key in pypsa_components_data.shared_params.items():
+                    comp_param_to_timeseries_file_name[(component, param)] = [
+                        self.shared_series_name(system_name, key),
+                        False,
+                    ]
+                    comp_param_to_skip_in_static_treatment.add((component, param))
 
         # Treat static parameters
         static_params = set(pypsa_components_data.pypsa_params_to_gems_params).intersection(set(constant_data.columns))
@@ -93,6 +102,22 @@ class GemsStudyWriter:
             comp_param_to_skip_in_static_treatment,
         )
         return comp_param_to_timeseries_file_name, comp_param_to_static_file_name
+
+    @staticmethod
+    def shared_series_name(system_name: str, key: str) -> str:
+        return f"{system_name}_{key}"
+
+    def write_shared_series(self, shared_series: dict[str, list[float]], system_name: str) -> None:
+        """Write each data series shared by every component (time-varying snapshot weightings) once."""
+        if not shared_series:
+            return
+        self.series_dir.mkdir(parents=True, exist_ok=True)
+        for key, values in shared_series.items():
+            self._write_time_series_file(
+                pl.DataFrame({key: values}),
+                self.series_dir / Path(f"{self.shared_series_name(system_name, key)}{self.series_file_format}"),
+                self.separator,
+            )
 
     def _treat_time_dependent_parameters(
         self,

@@ -21,7 +21,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import yaml
-from gems_craft.optim_config.parsing import OptimConfig, validate_optim_config
+from gems_craft.optim_config.parsing import OptimConfig
+from gems_craft.optim_config.validation import validate_optim_config
 from gems_craft.study.folder import load_study
 from gems_runner.simulation.optimization import build_problem
 from gems_runner.simulation.simulation_table import SimulationTableBuilder
@@ -108,8 +109,6 @@ def test_start_benchmark(file_name: str, load_scaling: float, study_name: str) -
     benchmark_data_frame.loc[0, "number_of_shunt_impedances"] = len(network.shunt_impedances)
 
     benchmark_data_frame.loc[0, "pypsa_version"] = network.pypsa_version
-    # Converter requires unity snapshot weightings
-    network.snapshot_weightings.loc[:] = 1.0
 
     # ==================================================================================
     # PyPSA: preprocess the network before conversion

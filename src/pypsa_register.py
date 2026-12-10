@@ -15,6 +15,7 @@ import pandas as pd
 from pypsa import Network
 
 from src.models.pypsa_model_schema import PyPSAComponentData, PyPSAGlobalConstraintData
+from src.time_granularity import shared_time_weight_params, time_weight_series
 from src.utils import dynamic_dict_pypsa_to_polars, static_pypsa_to_polars
 
 
@@ -23,6 +24,9 @@ class PyPSARegister:
         self.pypsa_network = pypsa_network
         self.pypsa_components_data: dict[str, PyPSAComponentData] = {}
         self.pypsa_globalconstraints_data: dict[str, PyPSAGlobalConstraintData] = {}
+        # Time-varying snapshot weightings, written once and shared by every component: {series key: values}
+        self.shared_series: dict[str, list[float]] = time_weight_series(pypsa_network)
+        self._shared_params = shared_time_weight_params(pypsa_network)
 
     def register(self) -> tuple[dict[str, PyPSAComponentData], dict[str, PyPSAGlobalConstraintData]]:
         self._register_pypsa_component(
@@ -42,6 +46,8 @@ class PyPSARegister:
                 "sign": "sign",
                 "efficiency": "efficiency",
                 "co2_emissions": "emission_factor",
+                "hours_per_time_step": "hours_per_time_step",
+                "objective_weighting": "objective_weighting",
             },
             {"bus": ("p_balance_port", "p_balance_port")},
         )
@@ -90,6 +96,7 @@ class PyPSARegister:
                 "p_max_pu": "p_max_pu",
                 "marginal_cost": "marginal_cost",
                 "capital_cost": "capital_cost",
+                "objective_weighting": "objective_weighting",
             },
             {
                 "bus0": ("p0_port", "p_balance_port"),
@@ -110,7 +117,7 @@ class PyPSARegister:
                 "sign": "sign",
                 "efficiency_store": "efficiency_store",
                 "efficiency_dispatch": "efficiency_dispatch",
-                "standing_loss": "standing_loss",
+                "standing_efficiency": "standing_efficiency",
                 "max_hours": "max_hours",
                 "marginal_cost": "marginal_cost",
                 "capital_cost": "capital_cost",
@@ -118,6 +125,8 @@ class PyPSARegister:
                 "spill_cost": "spill_cost",
                 "inflow": "inflow",
                 "co2_emissions": "emission_factor",
+                "hours_per_time_step": "hours_per_time_step",
+                "objective_weighting": "objective_weighting",
             },
             {"bus": ("p_balance_port", "p_balance_port")},
         )
@@ -133,11 +142,13 @@ class PyPSARegister:
                 "e_nom_max": "e_nom_max",
                 "e_min_pu": "e_min_pu",
                 "e_max_pu": "e_max_pu",
-                "standing_loss": "standing_loss",
+                "standing_efficiency": "standing_efficiency",
                 "marginal_cost": "marginal_cost",
                 "capital_cost": "capital_cost",
                 "marginal_cost_storage": "marginal_cost_storage",
                 "co2_emissions": "emission_factor",
+                "hours_per_time_step": "hours_per_time_step",
+                "objective_weighting": "objective_weighting",
             },
             {"bus": ("p_balance_port", "p_balance_port")},
         )
@@ -210,6 +221,11 @@ class PyPSARegister:
             gems_model_id,
             pypsa_params_to_gems_params,
             pypsa_params_to_gems_connections,
+            {
+                param: key
+                for param, key in self._shared_params.get(pypsa_model_id, {}).items()
+                if param in pypsa_params_to_gems_params
+            },
         )
 
     def _add_contributors_to_globalconstraints(

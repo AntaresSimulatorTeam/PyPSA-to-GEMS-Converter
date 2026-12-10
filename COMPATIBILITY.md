@@ -5,7 +5,8 @@ This table maps converter versions to the PyPSA and Antares-Simulator versions t
 | Converter | PyPSA | Antares-Simulator | Notes |
 |-----------|-------|-------------------|-------|
 | 0.0.1     | 1.2.0 | 9.3.7             | Initial release |
-| 0.0.2     | 1.4.0 | 10.2.0            | Upcoming release |
+| 0.0.2     | 1.4.0 | 10.2.0            | |
+| 0.0.3     | 1.4.0 | 10.2.0            | Upcoming release — all time granularities supported |
 
 ## Versioning Policy
 
@@ -43,7 +44,6 @@ When a new PyPSA version introduces features that the converter does not yet sup
 | Feature | Limitation | Enforced |
 |---|---|---|
 | Multi-investment periods | Not supported — `network.investment_periods` must be empty | Yes — `ValueError` |
-| Snapshot weightings ≠ 1 | All snapshot weightings must equal 1.0 | Yes — `ValueError` |
 | Link multi-port (bus2, bus3, …) | Only 2-port links (bus0 → bus1) supported | Yes — `ValueError` |
 | Sub-network AC/DC topology | Not used in DC LOPF | No — silently ignored |
 | Piecewise-linear curves | `marginal_cost` and `capital_cost` (Generator, StorageUnit, Store, Link, Process) and `efficiency` (Link) given as piecewise curves, available from PyPSA 1.3.0 — stored separately (`c.piecewise`) and not read by the converter | Yes — by PyPSA: the converter gives every network a `default` scenario, and PyPSA 1.4.0 raises `NotImplementedError` when setting scenarios on a network with piecewise data |
@@ -301,7 +301,7 @@ Parameters not relevant for DC LOPF (silently ignored):
 
 | Component | Current Version | Version File |
 |-----------|----------------|--------------|
-| Converter | 0.0.2 | `pyproject.toml` |
-| PyPSA Models Library | 2.0.1 | `resources/pypsa_models/pypsa_models.yml` |
+| Converter | 0.0.3 | `pyproject.toml` |
+| PyPSA Models Library | 2.2.0 | `resources/pypsa_models/pypsa_models.yml` |
 | PyPSA | 1.4.0 | `pyproject.toml` |
 | Antares-Simulator | 10.2.0 | `dependencies.json` |

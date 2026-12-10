@@ -245,11 +245,15 @@ def test_investment_periods_are_rejected(tmp_path: Path) -> None:
         _convert(network, tmp_path)
 
 
-def test_snapshot_weightings_other_than_one_are_rejected(tmp_path: Path) -> None:
+def test_unsupported_snapshot_weightings_are_reported_with_the_other_limitations(tmp_path: Path) -> None:
+    """Snapshot weightings are supported (src/time_granularity.py); invalid ones join the limitation report."""
     network = _network()
-    network.snapshot_weightings["objective"] = 2.0
-    with pytest.raises(ValueError, match="snapshot weightings other than 1.0"):
+    network.snapshot_weightings["objective"] = [1.0, float("nan"), 1.0, 1.0]
+    _set("ramp_limit_up", 0.5)(network)
+    with pytest.raises(ValueError) as error:
         _convert(network, tmp_path)
+    assert "snapshot_weightings.objective with NaN or infinite values" in str(error.value)
+    assert "Generators with ramp_limit_up" in str(error.value)
 
 
 @pytest.mark.parametrize(
