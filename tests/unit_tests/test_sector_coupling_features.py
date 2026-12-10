@@ -9,7 +9,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # This file is part of the Antares project.
-"""Structural mapping of the PyPSA features needed by sector-coupled PyPSA-Eur networks (issue #126):
+"""Structural mapping of the PyPSA features needed by sector-coupled PyPSA-Eur networks:
 model routing, parameters, port connections, shared data series and optim-config.yml."""
 
 from pathlib import Path

@@ -151,7 +151,7 @@ This file defines all component models and their variants (bus, load, generator,
 
 | Supported | Not Supported |
 |-----------|---------------|
-| buses, loads (incl. negative), generators, links (up to bus4), processes, storage_units, stores, lines, transformers | quadratic costs (non-linear), `committable=True` (PR #117), maintenance, modular expansion of generators/links/storage, fixed dispatch (`p_set`, `e_set`, …) |
+| buses, loads (incl. negative), generators, links (up to bus4), processes, storage_units, stores, lines, transformers | quadratic costs (non-linear), `committable=True`, maintenance, modular expansion of generators/links/storage, fixed dispatch (`p_set`, `e_set`, …) |
 | ramp limits, non-cyclic storage, time-varying snapshot weightings, `*_nom_set`, overnight/fom costs, inactive components (dropped) | multi-investment periods, piecewise curves, CVaR (GEMS roadmap) |
 | global constraints `primary_energy`, `operational_limit`, `co2_atmosphere` (PyPSA-Eur), `transmission_*_limit`, `tech_capacity_expansion_limit`, bus `nom_*_<carrier>` | link delays, transformer phase shifts, `v_ang_max`, `transmission_losses` and `extra_functionality` (not in the network) |
 
@@ -181,7 +181,7 @@ uv run pytest tests/unit_tests/tests_converter.py::test_converter_deterministic_
 uv run pytest -n auto tests/e2e/modeler/ -v -s --log-cli-level=INFO
 uv run pytest -n auto tests/e2e/benders/ -v -s --log-cli-level=INFO
 
-# E2E tests of the sector-coupling features (PyPSA-Eur, issue #126)
+# E2E tests of the sector-coupling features (PyPSA-Eur)
 uv run pytest -n auto tests/e2e/test_sector_coupling_e2e.py -v -s --log-cli-level=INFO
 
 # Stochastic E2E tests

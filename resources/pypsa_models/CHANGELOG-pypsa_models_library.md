@@ -12,7 +12,7 @@ Versioning follows the rules defined in `COMPATIBILITY.md`:
 
 ## [3.0.0] — 2026-11-21
 
-Sector-coupled PyPSA-Eur networks (issue #126). GEMS has no model inheritance yet, so a PyPSA component type
+Sector-coupled PyPSA-Eur networks. GEMS has no model inheritance yet, so a PyPSA component type
 whose options change the equations maps onto several close models; the converter picks one per component.
 
 - **Added** `link_multiport` — Link with up to five buses (`bus0`..`bus4`, `efficiency`..`efficiency4`, static or

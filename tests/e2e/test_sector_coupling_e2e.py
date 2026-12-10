@@ -9,7 +9,7 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # This file is part of the Antares project.
-"""E2E tests of the PyPSA features needed by sector-coupled PyPSA-Eur networks (issue #126).
+"""E2E tests of the PyPSA features needed by sector-coupled PyPSA-Eur networks.
 
 Each network is converted, solved by antares-modeler and by PyPSA, and the objectives must match. Every
 network is built so that the feature under test is binding (removing it changes PyPSA's optimum).
@@ -452,7 +452,7 @@ def _average_every_nhours(n: Network, offset: str) -> Network:
 
 
 def test_pypsa_eur_co2_limit_and_temporal_aggregation() -> None:
-    """Issue #126 step 2 on a PyPSA-Eur electricity network: opts "Co2L-3H" (3-hourly snapshot weightings and a
+    """A PyPSA-Eur electricity network with opts "Co2L-3H" (3-hourly snapshot weightings and a
     binding primary_energy CO2 limit at 80 % of the unconstrained emissions)."""
     n = _average_every_nhours(load_pypsa_study(file="base_s_4_elec.nc", load_scaling=0.4), "3h")
     n.add("GlobalConstraint", "CO2Limit", carrier_attribute="co2_emissions", sense="<=", constant=0.8 * 48_326_378.6)

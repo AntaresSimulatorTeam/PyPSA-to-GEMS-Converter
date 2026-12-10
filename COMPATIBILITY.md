@@ -78,7 +78,7 @@ The **Path** column says what support would take: *variant model* — possible t
 | Link / Process `delay` (any port) | Delayed delivery | Yes — `ValueError` | Variant model: `p0[t - delay]` in the port field (verified on GemsPy and antares-modeler) when `cyclic_delay = True`; non-cyclic delays need a mask series |
 | Piecewise-linear curves | `marginal_cost`, `capital_cost`, `efficiency` given as piecewise curves (PyPSA ≥ 1.3.0) | Yes — by PyPSA: setting the converter's `default` scenario raises `NotImplementedError` | GEMS roadmap: custom sets and dimensions (piecewise-linear costs) |
 | Risk preference (CVaR) | Risk-averse stochastic objective (`n.set_risk_preference()`) | Yes — `ValueError` | GEMS roadmap: cross-scenario operators |
-| Transformer `phase_shift` ≠ 0, `phase_shift_min < phase_shift_max` | Fixed and optimised phase shifts change the KVL flows | Yes — `ValueError` | Variant model (angle offset in `dc_flow`); see PR #119 (cycle-based KVL) |
+| Transformer `phase_shift` ≠ 0, `phase_shift_min < phase_shift_max` | Fixed and optimised phase shifts change the KVL flows | Yes — `ValueError` | Variant model (angle offset in `dc_flow`) or cycle-based KVL |
 | Line / Transformer `v_ang_max` (enforced by PyPSA ≥ 1.4.0) | Angle difference limit | Yes — `ValueError` | Variant model with the angle formulation |
 | `transmission_losses` (`n.optimize()` argument) | Not stored in the network | No | Variant model (piecewise-linear loss approximation) |
 | `extra_functionality` (e.g. PyPSA-Eur operational reserves, battery charger ratios, renewable targets) | Not stored in the network | No | Case by case |
@@ -104,7 +104,7 @@ The **Path** column says what support would take: *variant model* — possible t
 | Parameter | Note | Enforced | Path |
 |---|---|---|---|
 | `marginal_cost_quadratic` | Quadratic cost | Yes — `ValueError` | Non-linear (GEMS is linear); a piecewise-linear approximation needs custom sets |
-| `committable` and `start_up_cost`, `shut_down_cost`, `stand_by_cost`, `min_up_time`, `min_down_time`, `up_time_before`, `down_time_before` | Unit commitment (MILP) | Yes — `ValueError` | Open PR #117 (issue #110); GEMS supports integer variables |
+| `committable` and `start_up_cost`, `shut_down_cost`, `stand_by_cost`, `min_up_time`, `min_down_time`, `up_time_before`, `down_time_before` | Unit commitment (MILP) | Yes — `ValueError` | GEMS supports integer variables |
 | `maintainable`, `maintenance_*` | Maintenance scheduling (MILP, PyPSA ≥ 1.3.0) | Yes — `ValueError` | Variant model (integer variables) |
 | `p_nom_mod` on extendable components | Modular expansion (MILP) | Yes — `ValueError` | Variant model, as `line_modular` / `transformer_modular` do |
 | `p_set` | Fixed dispatch (`p = p_set` where set) | Yes — `ValueError` | Variant model with a mask series |
