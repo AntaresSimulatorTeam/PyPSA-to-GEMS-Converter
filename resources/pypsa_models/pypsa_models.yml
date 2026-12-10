@@ -22,6 +22,8 @@
 #   - link_multiport / link_multiport_ramp: Link with bus2..bus4, and Process, without / with ramp limits
 #   - storage_unit / storage_unit_non_cyclic: cyclic_state_of_charge True / False
 #   - store / store_non_cyclic: e_cyclic True / False
+#   - line / line_fixed / line_modular, transformer / transformer_fixed / transformer_modular: continuous
+#     extendable capacity / fixed capacity (s_nom_extendable False) / modular expansion (s_nom_mod > 0)
 # The *_ramp and *_non_cyclic models have constraints referring to the previous time step that PyPSA does not
 # wrap around the horizon: the converter declares them with `out-of-bounds-processing: drop` in optim-config.yml.
 #
@@ -364,9 +366,9 @@ library:
           expression: sum(objective_weighting * marginal_cost * p)
 
     - id: line
-      #Model for PyPSA line in DC LOPF: fixed capacity or continuous extendable (LP).
-      #s_nom_opt is a continuous variable bounded [s_nom_min, s_nom_max]; s_nom_min = s_nom_max for fixed capacity.
-      #Lines with modular expansion (s_nom_extendable and s_nom_mod > 0) use line_modular. Keeping the integer
+      #Model for PyPSA line in DC LOPF with a continuous extendable capacity (LP).
+      #s_nom_opt is a continuous variable bounded [s_nom_min, s_nom_max] (equal when pinned by s_nom_set).
+      #Fixed lines (s_nom_extendable False) use line_fixed. Lines with modular expansion (s_nom_extendable and s_nom_mod > 0) use line_modular. Keeping the integer
       #module count out of this model keeps studies without modular lines linear: solvers such as HiGHS switch to
       #their MIP algorithm (and ignore an IPM setting) as soon as one integer variable is declared, even fixed to 0.
       #https://pypsa.readthedocs.io/en/latest/user-guide/components.html#line
@@ -400,8 +402,8 @@ library:
         #- id: r # Not used in DC LOPF.
         #- id: g # Not used in DC LOPF.
         #- id: b # Not used in DC LOPF.
-        #- id: s_nom # Handled by converter: translated into s_nom_min/s_nom_max.
-        #- id: s_nom_extendable # Handled by converter: False → s_nom_min = s_nom_max = s_nom; True → use s_nom_min/s_nom_max directly.
+        #- id: s_nom # Used by line_fixed only.
+        #- id: s_nom_extendable # Handled by converter: False → line_fixed; True → this model (or line_modular).
         #- id: s_nom_mod # Handled by converter: extendable lines with s_nom_mod > 0 use line_modular.
         #- id: s_nom_set # Handled by converter: for extendable lines, s_nom_min = s_nom_max = s_nom_set (pins optimal capacity).
         #- id: overnight_cost # Handled by converter: folded into capital_cost (periodized cost).
@@ -461,6 +463,45 @@ library:
       objective-contributions:
         - id: capital_objective
           expression: capital_cost * s_nom_opt
+
+    - id: line_fixed
+      #Variant of line with a fixed capacity (s_nom_extendable False): s_nom is a parameter, so a fixed line adds
+      #no capacity variable, no capital cost (PyPSA charges none) and nothing to a Benders master.
+      parameters:
+        - id: x
+          #Effective per-unit series reactance for DC LOPF (see line).
+          time-dependent: false
+          scenario-dependent: false
+        - id: s_nom
+          #Installed capacity [MVA].
+          time-dependent: false
+          scenario-dependent: false
+        - id: s_max_pu
+          #Maximum allowed flow per unit of installed capacity.
+          time-dependent: true
+          scenario-dependent: true
+      variables:
+        - id: p0
+      ports:
+        - id: bus0_p_port
+          type: flow
+        - id: bus1_p_port
+          type: flow
+      port-field-definitions:
+        - port: bus0_p_port
+          field: power
+          definition: -p0
+        - port: bus1_p_port
+          field: power
+          definition: p0
+      constraints:
+        - id: upper_flow
+          expression: p0 <= s_nom * s_max_pu
+        - id: lower_flow
+          expression: p0 >= -s_nom * s_max_pu
+      binding-constraints:
+        - id: dc_flow
+          expression: p0 = (sum_connections(bus0_p_port.angle) - sum_connections(bus1_p_port.angle)) / x
 
     - id: line_modular
       #Variant of line with modular expansion (MIP): capacity = n_mod * s_nom_mod with n_mod an integer number of
@@ -548,9 +589,9 @@ library:
           expression: capital_cost * n_mod * s_nom_mod
 
     - id: transformer
-      #Model for PyPSA transformer in DC LOPF: fixed capacity or continuous extendable (LP).
-      #s_nom_opt is a continuous variable bounded [s_nom_min, s_nom_max]; s_nom_min = s_nom_max for fixed capacity.
-      #Transformers with modular expansion (s_nom_extendable and s_nom_mod > 0) use transformer_modular (see line).
+      #Model for PyPSA transformer in DC LOPF with a continuous extendable capacity (LP).
+      #s_nom_opt is a continuous variable bounded [s_nom_min, s_nom_max] (equal when pinned by s_nom_set).
+      #Fixed transformers use transformer_fixed; modular expansion (s_nom_mod > 0) uses transformer_modular (see line).
       #x_pu_eff is the effective per-unit reactance pre-computed from x and tap_ratio by the converter.
       #https://pypsa.readthedocs.io/en/latest/user-guide/components.html#transformer
       parameters:
@@ -585,8 +626,8 @@ library:
         #- id: tap_side # Not used in DC LOPF (AC power flow only). Overridden by transformer_types table when type is set.
         #- id: tap_position # Only used when type is set — To be investigated how it is used within type.
         #- id: phase_shift # Changes the KVL flows: rejected by the converter when non-zero.
-        #- id: s_nom # Handled by converter: translated into s_nom_min/s_nom_max bounds on s_nom_opt.
-        #- id: s_nom_extendable # Handled by converter: False → s_nom_min = s_nom_max = s_nom; True → use s_nom_min/s_nom_max directly.
+        #- id: s_nom # Used by transformer_fixed only.
+        #- id: s_nom_extendable # Handled by converter: False → transformer_fixed; True → this model (or transformer_modular).
         #- id: s_nom_set # Handled by converter: for extendable transformers, s_nom_min = s_nom_max = s_nom_set (pins optimal capacity).
         #- id: overnight_cost # Handled by converter: folded into capital_cost (periodized cost).
         #- id: discount_rate # Handled by converter: folded into capital_cost (periodized cost).
@@ -633,6 +674,44 @@ library:
       objective-contributions:
         - id: capital_objective
           expression: capital_cost * s_nom_opt
+
+    - id: transformer_fixed
+      #Variant of transformer with a fixed capacity (s_nom_extendable False): see line_fixed.
+      parameters:
+        - id: x_pu_eff
+          #Effective per-unit series reactance for DC LOPF (see transformer).
+          time-dependent: false
+          scenario-dependent: false
+        - id: s_nom
+          #Installed capacity [MVA].
+          time-dependent: false
+          scenario-dependent: false
+        - id: s_max_pu
+          #Maximum allowed flow per unit of installed capacity.
+          time-dependent: true
+          scenario-dependent: true
+      variables:
+        - id: p0
+      ports:
+        - id: bus0_p_port
+          type: flow
+        - id: bus1_p_port
+          type: flow
+      port-field-definitions:
+        - port: bus0_p_port
+          field: power
+          definition: -p0
+        - port: bus1_p_port
+          field: power
+          definition: p0
+      constraints:
+        - id: upper_flow
+          expression: p0 <= s_nom * s_max_pu
+        - id: lower_flow
+          expression: p0 >= -s_nom * s_max_pu
+      binding-constraints:
+        - id: dc_flow
+          expression: p0 = (sum_connections(bus0_p_port.angle) - sum_connections(bus1_p_port.angle)) / x_pu_eff
 
     - id: transformer_modular
       #Variant of transformer with modular expansion (MIP): capacity = n_mod * s_nom_mod with n_mod an integer number

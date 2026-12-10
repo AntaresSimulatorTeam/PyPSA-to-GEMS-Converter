@@ -32,8 +32,10 @@ model inheritance yet); see the header of `resources/pypsa_models/pypsa_models.y
 
 | Feature | GEMS model(s) / handling |
 |---|---|
-| Bus, Load (incl. negative or zero `p_set`), Generator, Line, Transformer, Link, StorageUnit, Store | `bus`, `load`, `generator`, `line`, `transformer`, `link`, `storage_unit`, `store` |
+| Bus, Load (incl. negative or zero `p_set`), Generator, Line, Transformer, Link, StorageUnit, Store | `bus`, `load`, `generator`, `line`, `transformer`, `link`, `storage_unit`, `store`; fixed Lines and Transformers use `line_fixed`, `transformer_fixed` (capacity as a parameter, so not in a Benders master) |
 | Modular expansion of Lines and Transformers (`s_nom_extendable` with `s_nom_mod > 0`, MILP) | `line_modular`, `transformer_modular` (the integer module count stays out of `line` / `transformer`, so studies without it remain LPs) |
+| Extendable Lines and Transformers in multi-scenario investment studies | Capacity (`s_nom_opt`, or the module count `n_mod`) decided once in the Benders master, with the module bounds `capacity_min` / `capacity_max` |
+| Reactance of extendable Lines and Transformers | Fixed: added capacity only raises the flow limit, as in PyPSA's `n.optimize()`. PyPSA's `optimize_transmission_expansion_iteratively()`, which rescales `x` with the built capacity, is not reproduced |
 | Multi-port Link (`bus2`..`bus4`, `efficiency2`..`efficiency4`, static or time-varying) | `link_multiport` (unused ports left unconnected) |
 | Process (PyPSA ≥ 1.1.0, `rate0`..`rate4`) | `link_multiport` |
 | Ramp limits `ramp_limit_up` / `ramp_limit_down` (static or time-varying), `p_init`; without unit commitment, `ramp_limit_start_up` / `ramp_limit_shut_down` only switch on the ramp-up / ramp-down limit, as in PyPSA | `generator_ramp`, `link_ramp`, `link_multiport_ramp`; `out-of-bounds-processing: drop` in `optim-config.yml` |
@@ -83,7 +85,6 @@ The **Path** column says what support would take: *variant model* — possible t
 | `transmission_losses` (`n.optimize()` argument) | Not stored in the network | No | Variant model (piecewise-linear loss approximation) |
 | `extra_functionality` (e.g. PyPSA-Eur operational reserves, battery charger ratios, renewable targets) | Not stored in the network | No | Case by case |
 | Sub-network AC/DC topology | Not used in DC LOPF | No — ignored | — |
-| Extendable Lines / Transformers (`s_nom_extendable`) in a multi-scenario network | The Benders split has no line capacity in the master, so each scenario would get its own capacity | Yes — `ValueError` | Line and transformer capacities in the Benders master |
 | Hybrid Antares study (multi-scenario) longer than 168 hours with storage, ramp limits, `e_sum_*` or `primary_energy` / `operational_limit` / `co2_atmosphere` | Antares solves it one week at a time: each week would get the whole quota, and storage could not carry energy between weeks | Yes — hybrid study not written (warning); `systems/` is still written | GEMS roadmap: inter-block constraints |
 
 ### GlobalConstraints

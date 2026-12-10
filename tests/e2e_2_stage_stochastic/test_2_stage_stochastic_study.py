@@ -22,7 +22,9 @@ hybrid path instead (see tests/e2e/test_hybrid_study_comparison.py).
 import logging
 import time
 from pathlib import Path
+from typing import Any
 
+import pandas as pd
 import pytest
 from pypsa import Network
 
@@ -69,16 +71,16 @@ def _build_investment_test_network(scenario_weights: dict[str, float]) -> Networ
     Candidates (all at their lower bounds in the optimum below):
       gen1: p_nom_extendable, p_nom_min=140, c_marg=45, c_cap=1000, p_max_pu=0.9
       gen2: p_nom_extendable, p_nom_min=100, c_marg=55, c_cap=900,  p_max_pu=0.9
-      line12: fixed, s_nom=200, c_cap=100 (extendable lines are rejected in multi-scenario studies)
+      line12: s_nom_extendable, s_nom_min=200, c_cap=100
 
     Scenarios only differ by probability (scenario_weights must sum to 1). Time
     series are identical across scenarios, so the optimum does not depend on the
     weight vector — equal or unequal weights yield the same capacities and objective.
 
     Expected optimum (CBC / Xpansion, objective = CAPEX + expected OPEX, including
-    PyPSA's objective_constant = Σ capital_cost · *_nom_min = 230_000):
-      gen1.p_nom = 140, gen2.p_nom = 100
-      total objective ≈ 1_163_940
+    PyPSA's objective_constant = Σ capital_cost · *_nom_min = 250_000):
+      gen1.p_nom = 140, gen2.p_nom = 100, line12.s_nom = 200
+      total objective ≈ 1_183_940
     """
     if abs(sum(scenario_weights.values()) - 1.0) > 1e-9:
         raise ValueError(f"scenario_weights must sum to 1, got {sum(scenario_weights.values())}")
@@ -124,6 +126,8 @@ def _build_investment_test_network(scenario_weights: dict[str, float]) -> Networ
         x=0.1,
         r=0.01,
         s_nom=200,
+        s_nom_extendable=True,
+        s_nom_min=200,
         capital_cost=100,
     )
     network.set_scenarios(scenario_weights)
@@ -221,3 +225,78 @@ def test_2_stage_stochastic_investment_study_matches_pypsa(
     assert xpansion_solution["overall_cost"] == pytest.approx(pypsa_objective)
     assert xpansion_values["generator_gen1.p_nom"] == pytest.approx(pypsa_gen1)
     assert xpansion_values["generator_gen2.p_nom"] == pytest.approx(pypsa_gen2)
+    pypsa_line12 = float(network.lines.loc[(reference_scenario, "line12"), "s_nom_opt"])
+    assert xpansion_values["line_line12.s_nom_opt"] == pytest.approx(pypsa_line12)
+
+
+def _build_branch_expansion_network(branch: str) -> Network:
+    """Two buses: a cheap generator on b1, an expensive one on b2 with a load of 60 MW in "low" and 140 MW in
+    "high", linked by a fixed 20 MVA branch ("existing") and an extendable one ("branch"). Built alone, each
+    scenario would choose its own extendable capacity (40 or 120 MVA); PyPSA chooses one for both.
+
+    branch: "line", "transformer" (continuous capacity) or "line_modular", "transformer_modular" (30 MVA modules,
+    at most 100 MVA, so the module limit binds).
+    """
+    network = Network(name=f"branch_expansion_{branch}", snapshots=range(168))
+    network.add("Carrier", "AC")
+    network.add("Bus", "b1", v_nom=220, carrier="AC")
+    network.add("Bus", "b2", v_nom=220, carrier="AC")
+    # Extendable generators: Xpansion cannot read a master whose fixed capacities appear only in BOUNDS.
+    generator: dict[str, Any] = dict(p_nom_extendable=True, p_nom_min=200, p_nom_max=500, capital_cost=1)
+    network.add("Generator", "cheap", bus="b1", marginal_cost=10, **generator)
+    network.add("Generator", "dear", bus="b2", marginal_cost=100, **generator)
+    network.add("Load", "load", bus="b2", p_set=100.0)
+    component = "Transformer" if branch.startswith("transformer") else "Line"
+    # A transformer's x is per unit of s_nom: s_nom > 0 keeps the reactance finite.
+    capacity: dict[str, Any] = (
+        dict(s_nom_mod=30, s_nom_max=100) if branch.endswith("_modular") else dict(s_nom_max=1000)
+    )
+    network.add(
+        component,
+        "branch",
+        bus0="b1",
+        bus1="b2",
+        x=0.1,
+        r=0.01,
+        s_nom=100,
+        s_nom_extendable=True,
+        capital_cost=5000,
+        **capacity,
+    )
+    # Fixed branch next to the extendable one: it must stay out of the Benders master, where its capacity would
+    # appear only in BOUNDS and Xpansion could not read master.mps.
+    network.add(component, "existing", bus0="b1", bus1="b2", x=0.1, r=0.01, s_nom=20)
+    network.set_scenarios({"low": 0.5, "high": 0.5})
+    network.loads_t.p_set = pd.DataFrame(
+        {("low", "load"): 60.0, ("high", "load"): 140.0}, index=network.snapshots
+    ).rename_axis(columns=["scenario", "name"])
+    return network
+
+
+@pytest.mark.parametrize("branch", ["line", "transformer", "line_modular", "transformer_modular"])
+def test_extendable_branch_gets_one_capacity_for_all_scenarios(tmp_path: Path, branch: str) -> None:
+    """The extendable branch capacity is a Benders master variable, one value for every scenario as in PyPSA; the
+    fixed branch is not in the master."""
+    network = _build_branch_expansion_network(branch)
+    study_dir = tmp_path / network.name
+    PyPSAStudyConverter(network, study_dir, ".tsv", solver_name="coin").to_gems_study()
+    status, condition = network.optimize(solver_name="highs", include_objective_constant=True)
+    assert (status, condition) == ("ok", "optimal")
+
+    study_root = study_dir / network.name
+    result = run_xpansion_launcher(study_root, get_antares_xpansion_launcher_bin(current_dir), logger=logger)
+    assert result.returncode == 0, (
+        f"antares-xpansion-launcher failed:\n{result.stdout[-6000:]}\n{result.stderr[-4000:]}"
+    )
+    solution = read_xpansion_out_json(study_root)["solution"]
+    assert solution["problem_status"] == "OPTIMAL"
+
+    branches = network.transformers if branch.startswith("transformer") else network.lines
+    pypsa_capacity = float(branches.loc[("low", "branch"), "s_nom_opt"])  # the same in every scenario
+    prefix = "transformer" if branch.startswith("transformer") else "line"
+    if branch.endswith("_modular"):
+        assert solution["values"][f"{prefix}_branch.n_mod"] * 30 == pytest.approx(pypsa_capacity)
+    else:
+        assert solution["values"][f"{prefix}_branch.s_nom_opt"] == pytest.approx(pypsa_capacity)
+    assert not [variable for variable in solution["values"] if "existing" in variable]
+    assert solution["overall_cost"] == pytest.approx(_get_pypsa_total_objective(network))

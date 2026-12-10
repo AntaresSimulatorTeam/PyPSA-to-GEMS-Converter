@@ -121,6 +121,10 @@ _BRANCH_PARAMS: dict[str, str] = {
 }
 _LINE_PARAMS: dict[str, str] = {"x_pu": "x", **_BRANCH_PARAMS, "length": "length"}
 _TRANSFORMER_PARAMS: dict[str, str] = {"x_pu_eff": "x_pu_eff", **_BRANCH_PARAMS}
+# The *_fixed variants: for a fixed branch, s_nom_max holds s_nom clamped by the preprocessor.
+_FIXED_BRANCH_PARAMS: dict[str, str] = {"s_nom_max": "s_nom", "s_max_pu": "s_max_pu"}
+_LINE_FIXED_PARAMS: dict[str, str] = {"x_pu": "x", **_FIXED_BRANCH_PARAMS}
+_TRANSFORMER_FIXED_PARAMS: dict[str, str] = {"x_pu_eff": "x_pu_eff", **_FIXED_BRANCH_PARAMS}
 
 _SENSE_SUFFIX = {"<=": "max", "==": "eq", ">=": "min"}
 
@@ -206,8 +210,8 @@ class PyPSARegister:
             {"state_of_charge_initial": "state_of_charge_initial"},
         )
         self._register_storage("stores", "e_cyclic", "store", _STORE_PARAMS, {"e_initial": "e_initial"})
-        self._register_branches("lines", "line", _LINE_PARAMS)
-        self._register_branches("transformers", "transformer", _TRANSFORMER_PARAMS)
+        self._register_branches("lines", "line", _LINE_PARAMS, _LINE_FIXED_PARAMS)
+        self._register_branches("transformers", "transformer", _TRANSFORMER_PARAMS, _TRANSFORMER_FIXED_PARAMS)
 
         self._register_pypsa_globalconstraints()
         self._register_bus_carrier_limits()
@@ -344,15 +348,21 @@ class PyPSARegister:
             multiport.intersection(ramp),
         )
 
-    def _register_branches(self, component_type: str, gems_model_id: str, params: dict[str, str]) -> None:
-        """Lines or transformers: modular expansion (integer module count) goes to the ``*_modular`` variant so that
-        studies without it stay linear programs."""
+    def _register_branches(
+        self, component_type: str, gems_model_id: str, params: dict[str, str], fixed_params: dict[str, str]
+    ) -> None:
+        """Lines or transformers: a fixed capacity goes to the ``*_fixed`` variant, which has no capacity variable
+        (nothing in a Benders master), and modular expansion (integer module count) to the ``*_modular`` variant so
+        that studies without it stay linear programs."""
         static: pd.DataFrame = getattr(self.pypsa_network.components, component_type).static
         if len(static) == 0:
             return
         names = self._all_names(component_type)
+        extendable = self._flagged_names(component_type, static["s_nom_extendable"].astype(bool))
         modular = self._flagged_names(component_type, static["modular"].astype(bool))
-        self._register(component_type, gems_model_id, params, _BRANCH, names.difference(modular, sort=False))
+        fixed = names.difference(extendable, sort=False)
+        self._register(component_type, f"{gems_model_id}_fixed", fixed_params, _BRANCH, fixed)
+        self._register(component_type, gems_model_id, params, _BRANCH, extendable.difference(modular, sort=False))
         self._register(
             component_type, f"{gems_model_id}_modular", {**params, "s_nom_mod": "s_nom_mod"}, _BRANCH, modular
         )

@@ -40,6 +40,9 @@ whose options change the equations maps onto several close models; the converter
   undeclared parameters time- and scenario-dependent).
 - **Added** `line_modular`, `transformer_modular` — modular expansion (integer number of `s_nom_mod` modules), moved
   out of `line` and `transformer`.
+- **Added** `line_fixed`, `transformer_fixed` — fixed capacity (`s_nom_extendable = False`) as the `s_nom` parameter,
+  without a capacity variable: in a Benders decomposition, fixed branches stay out of the master. `line` and
+  `transformer` are now used for continuous extendable capacities only. Results are unchanged.
 - **Changed** `line`, `transformer` — continuous capacity only: the integer `n_mod` variable and the `modular` /
   `s_nom_mod` parameters are removed. The integer variable, declared on every line even when fixed to 0, turned every
   study with lines into a MIP: HiGHS then ignores an IPM setting and runs branch-and-bound on dual simplex (8 to 18
