@@ -103,5 +103,5 @@ module = ["tests.e2e.end_2_end_helpers", "tests.e2e.modeler.test_end_2_end_opera
 disable_error_code = ["operator"]
 
 [[tool.mypy.overrides]]
-module = ["pypsa.*", "pandas.*", "pydantic.*", "pytest.*", "gems_craft.*", "gems_runner.*", "gems_craft_hybrid.*", "antares.*", "highspy.*"]
+module = ["pypsa.*", "pandas.*", "pydantic.*", "pytest.*", "gems_craft.*", "gems_runner.*", "gems_craft_hybrid.*", "antares.*", "highspy.*", "scipy.*"]
 ignore_missing_imports = true

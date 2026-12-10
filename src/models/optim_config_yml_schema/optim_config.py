@@ -48,6 +48,7 @@ class DecompositionEntry(ModifiedBaseModel):
 class ModelDecomposition(ModifiedBaseModel):
     variables: list[DecompositionEntry] | None = None
     constraints: list[DecompositionEntry] | None = None
+    binding_constraints: list[DecompositionEntry] | None = None
     objective_contributions: list[DecompositionEntry] | None = None
 
 

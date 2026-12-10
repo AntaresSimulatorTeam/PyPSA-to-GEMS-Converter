@@ -69,16 +69,16 @@ def _build_investment_test_network(scenario_weights: dict[str, float]) -> Networ
     Candidates (all at their lower bounds in the optimum below):
       gen1: p_nom_extendable, p_nom_min=140, c_marg=45, c_cap=1000, p_max_pu=0.9
       gen2: p_nom_extendable, p_nom_min=100, c_marg=55, c_cap=900,  p_max_pu=0.9
-      line12: s_nom_extendable, s_nom_min=200, c_cap=100
+      line12: fixed, s_nom=200, c_cap=100 (extendable lines are rejected in multi-scenario studies)
 
     Scenarios only differ by probability (scenario_weights must sum to 1). Time
     series are identical across scenarios, so the optimum does not depend on the
     weight vector — equal or unequal weights yield the same capacities and objective.
 
     Expected optimum (CBC / Xpansion, objective = CAPEX + expected OPEX, including
-    PyPSA's objective_constant = Σ capital_cost · *_nom_min = 250_000):
-      gen1.p_nom = 140, gen2.p_nom = 100, line12.s_nom = 200
-      total objective ≈ 1_183_940
+    PyPSA's objective_constant = Σ capital_cost · *_nom_min = 230_000):
+      gen1.p_nom = 140, gen2.p_nom = 100
+      total objective ≈ 1_163_940
     """
     if abs(sum(scenario_weights.values()) - 1.0) > 1e-9:
         raise ValueError(f"scenario_weights must sum to 1, got {sum(scenario_weights.values())}")
@@ -124,8 +124,6 @@ def _build_investment_test_network(scenario_weights: dict[str, float]) -> Networ
         x=0.1,
         r=0.01,
         s_nom=200,
-        s_nom_extendable=True,
-        s_nom_min=200,
         capital_cost=100,
     )
     network.set_scenarios(scenario_weights)

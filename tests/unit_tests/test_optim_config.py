@@ -31,6 +31,8 @@ from src.models.optim_config_yml_schema import (
 )
 from src.optim_config_builder import (
     BENDERS_CAPACITY_VARIABLES,
+    BENDERS_MASTER_CONSTRAINT_MODELS,
+    FIRST_TIME_STEP_DROPPED_CONSTRAINTS,
     StudyContext,
     add_model_config,
     build_hybrid_optim_config,
@@ -41,6 +43,7 @@ from src.study_type import StudyType, classify_study
 LIBRARY_ID = "pypsa_models"
 LIBRARY_PATH = Path(__file__).parents[2] / "resources" / "pypsa_models" / "pypsa_models.yml"
 ALL_CAPACITY_MODEL_IDS = {f"{LIBRARY_ID}.{model}" for model in BENDERS_CAPACITY_VARIABLES}
+ALL_BENDERS_MODEL_IDS = ALL_CAPACITY_MODEL_IDS | {f"{LIBRARY_ID}.{model}" for model in BENDERS_MASTER_CONSTRAINT_MODELS}
 USED_MODEL_IDS = {f"{LIBRARY_ID}.generator", f"{LIBRARY_ID}.bus", f"{LIBRARY_ID}.load"}
 
 
@@ -57,14 +60,17 @@ def _benders_entry(model: str, variable: str) -> dict[str, Any]:
     }
 
 
-# Content of the former resources/optim-config.yml template, which the Benders rule replaces.
+# Benders split written whatever the models used in the study: every capacity model, plus the global
+# constraints on capacities in the master.
 BENDERS_TEMPLATE = {
     "resolution-mode": "benders-decomposition",
-    "models": [
-        _benders_entry("generator", "p_nom"),
-        _benders_entry("link", "p_nom"),
-        _benders_entry("storage_unit", "p_nom"),
-        _benders_entry("store", "e_nom"),
+    "models": [_benders_entry(model, variable) for model, variable in BENDERS_CAPACITY_VARIABLES.items()]
+    + [
+        {
+            "id": f"{LIBRARY_ID}.{model}",
+            "model-decomposition": {"binding-constraints": [{"id": "constraint_expression", "location": "master"}]},
+        }
+        for model in BENDERS_MASTER_CONSTRAINT_MODELS
     ],
 }
 
@@ -162,13 +168,22 @@ def test_builder_sequential_subproblems(study_type: StudyType) -> None:
 
 
 def test_builder_multi_scenario_investment_reproduces_the_benders_template() -> None:
-    # The template listed the four capacity models whatever the models used in the study.
     optim_config = build_optim_config(StudyType.INVESTMENT_MULTI_SCENARIO, LIBRARY_ID, USED_MODEL_IDS)
     assert optim_config.to_dict() == BENDERS_TEMPLATE
 
 
 def test_hybrid_optim_config_is_the_benders_template() -> None:
-    assert build_hybrid_optim_config(LIBRARY_ID).to_dict() == BENDERS_TEMPLATE
+    assert build_hybrid_optim_config(LIBRARY_ID, USED_MODEL_IDS).to_dict() == BENDERS_TEMPLATE
+
+
+@pytest.mark.parametrize("study_type", list(StudyType))
+def test_builder_drops_wrapped_constraints_of_the_used_models_only(study_type: StudyType) -> None:
+    used = USED_MODEL_IDS | {f"{LIBRARY_ID}.store_non_cyclic"}
+    models = {m["id"]: m for m in build_optim_config(study_type, LIBRARY_ID, used).to_dict()["models"]}
+    assert models[f"{LIBRARY_ID}.store_non_cyclic"]["out-of-bounds-processing"] == {
+        "constraints": [{"id": "energy_balance", "mode": "drop"}]
+    }
+    assert all("out-of-bounds-processing" not in m for i, m in models.items() if i != f"{LIBRARY_ID}.store_non_cyclic")
 
 
 def test_builder_applies_extra_rules() -> None:
@@ -198,16 +213,19 @@ def test_builder_ids_exist_in_the_model_library() -> None:
     library = yaml.safe_load(LIBRARY_PATH.read_text(encoding="utf-8"))["library"]
     models = {f"{library['id']}.{model['id']}": model for model in library["models"]}
 
-    optim_config = build_hybrid_optim_config(LIBRARY_ID)
-    assert {model_config.id for model_config in optim_config.models} == ALL_CAPACITY_MODEL_IDS
+    every_dropping_model = {f"{LIBRARY_ID}.{model}" for model in FIRST_TIME_STEP_DROPPED_CONSTRAINTS}
+    optim_config = build_hybrid_optim_config(LIBRARY_ID, every_dropping_model)
+    assert {model_config.id for model_config in optim_config.models} == ALL_BENDERS_MODEL_IDS | every_dropping_model
     for model_config in optim_config.models:
         model = models[model_config.id]
         decomposition = model_config.model_decomposition
-        assert decomposition is not None
+        dropped = model_config.out_of_bounds_processing
         sections = {
-            "variables": decomposition.variables,
-            "constraints": decomposition.constraints,
-            "objective-contributions": decomposition.objective_contributions,
+            "variables": decomposition.variables if decomposition else None,
+            "constraints": (decomposition.constraints if decomposition else None)
+            or (dropped.constraints if dropped else None),
+            "binding-constraints": decomposition.binding_constraints if decomposition else None,
+            "objective-contributions": decomposition.objective_contributions if decomposition else None,
         }
         for section, entries in sections.items():
             library_ids = {item["id"] for item in model.get(section) or []}

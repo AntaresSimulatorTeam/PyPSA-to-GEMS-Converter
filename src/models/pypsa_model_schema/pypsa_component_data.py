@@ -23,8 +23,8 @@ class PyPSAComponentData:
     gems_model_id: str
     pypsa_params_to_gems_params: dict[str, str]
     pypsa_params_to_gems_connections: dict[str, tuple[str, str]]
-    # Parameters whose value is one data series shared by every component (a time-varying snapshot
-    # weighting): {pypsa param: shared series key}
+    # GEMS parameters whose value is a data series shared by every component (e.g. a time-varying snapshot
+    # weighting, the last-time-step indicator): {gems param id: shared series key}
     shared_params: dict[str, str] = field(default_factory=dict)
 
     def check_params_consistency(self) -> None:

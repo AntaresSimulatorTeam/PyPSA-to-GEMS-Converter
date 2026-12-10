@@ -21,21 +21,21 @@ Column           Where PyPSA reads it
                  in the objective (never ``capital_cost``)
 ``stores``       elapsed hours in the ``Store`` **and** ``StorageUnit`` energy balances
                  (there is no ``storage_units`` column)
-``generators``   weights ``e_sum_min``/``e_sum_max`` and the CO2 primary-energy constraint
+``generators``   weights ``e_sum_min``/``e_sum_max``, the primary-energy and the
+                 operational-limit global constraints
 ===============  ======================================================================
 
 Each GEMS model reads the column PyPSA reads for the same component: ``hours_per_time_step`` is
-``generators`` for the generator model and ``stores`` for the storage models, and ``objective_weighting``
-is ``objective`` everywhere. The columns may differ from each other and may vary over snapshots (temporal
+``generators`` for generator models and ``stores`` for storage models, and ``objective_weighting`` is
+``objective`` everywhere. The columns may differ from each other and may vary over snapshots (temporal
 clustering, segmentation): a constant column is written as a scalar, a varying one as a single data series
 shared by every component.
 
-The granularity is read from ``snapshot_weightings`` only, never inferred from the spacing of the
-snapshot index: PyPSA itself treats a weighting of 1 as one hour whatever the index says.
+The granularity is read from ``snapshot_weightings`` only, never inferred from the snapshot index:
+PyPSA itself treats a weighting of 1 as one hour whatever the index says.
 
-PyPSA applies the standing loss of storage as ``(1 - standing_loss) ** stores_weighting``. Antares Modeler only
-accepts constant exponents, which a time-varying weighting is not, so the converter computes this
-``standing_efficiency`` itself.
+The standing loss of storage is applied as ``(1 - standing_loss) ** stores_weighting`` by PyPSA. Antares
+Modeler only accepts constant exponents, so the converter computes this ``standing_efficiency`` itself.
 """
 
 import numpy as np
@@ -46,16 +46,15 @@ HOURS_PER_TIME_STEP = "hours_per_time_step"
 OBJECTIVE_WEIGHTING = "objective_weighting"
 STANDING_EFFICIENCY = "standing_efficiency"
 
-# For each component type with time-granularity parameters in its GEMS model: the parameters and the
-# snapshot_weightings column each one is read from. Add a type here when its GEMS model gains one of them.
+# For each component type with time-granularity parameters in its GEMS models: the parameters and the
+# snapshot_weightings column each one is read from. Add a type here when its GEMS models gain one of them.
 TIME_WEIGHT_COMPONENTS: dict[str, dict[str, str]] = {
     "generators": {HOURS_PER_TIME_STEP: "generators", OBJECTIVE_WEIGHTING: "objective"},
     "links": {OBJECTIVE_WEIGHTING: "objective"},
+    "processes": {OBJECTIVE_WEIGHTING: "objective"},
     "storage_units": {HOURS_PER_TIME_STEP: "stores", OBJECTIVE_WEIGHTING: "objective"},
     "stores": {HOURS_PER_TIME_STEP: "stores", OBJECTIVE_WEIGHTING: "objective"},
 }
-
-_PYPSA_CLASS = {"stores": "Store", "storage_units": "StorageUnit"}
 
 
 def _has_components(pypsa_network: Network, *component_types: str) -> bool:
@@ -71,16 +70,6 @@ def _relevant_columns(pypsa_network: Network) -> set[str]:
     return columns
 
 
-# Tight enough that weightings that really vary are not written as a constant (PyPSA uses the exact values),
-# loose enough to ignore floating-point rounding such as 0.1 + 0.2 vs 0.3.
-_CONSTANT_RTOL = 1e-12
-
-
-def _is_constant(values: pd.Series) -> bool:
-    """Constant over snapshots, up to floating-point rounding."""
-    return bool(np.isclose(values, values.iloc[0], rtol=_CONSTANT_RTOL, atol=0.0).all())
-
-
 def resolve_time_weights(pypsa_network: Network) -> None:
     """Validate the snapshot weightings the network actually reads.
 
@@ -89,7 +78,7 @@ def resolve_time_weights(pypsa_network: Network) -> None:
 
     Raises:
         ValueError: if a relevant column has a NaN or infinite value, if a physical duration ("stores",
-            "generators") is not positive, or if the objective weighting is negative.
+            "generators") is not positive, or if an objective weighting is negative.
     """
     weightings = pypsa_network.snapshot_weightings
     for column in sorted(_relevant_columns(pypsa_network)):
@@ -109,33 +98,39 @@ def resolve_time_weights(pypsa_network: Network) -> None:
             )
 
 
+# Tight enough that weightings that really vary are not written as a constant (PyPSA uses the exact values),
+# loose enough to ignore floating-point rounding such as 0.1 + 0.2 vs 0.3.
+_CONSTANT_RTOL = 1e-12
+
+
+def _is_constant(values: pd.Series) -> bool:
+    """Constant over snapshots, up to floating-point rounding."""
+    return bool(np.isclose(values, values.iloc[0], rtol=_CONSTANT_RTOL, atol=0.0).all())
+
+
 def shared_series_key(column: str) -> str:
     """Key of the shared data series holding a time-varying snapshot_weightings column."""
     return f"snapshot_weightings_{column}"
 
 
-def add_time_weights(pypsa_network: Network) -> None:
-    """Add the time-granularity parameters as static columns on every component type that needs them.
+def add_time_weights(pypsa_network: Network) -> dict[str, dict[str, str]]:
+    """Add the time-granularity parameters to every component type that needs them.
 
-    The static column holds the first snapshot's value. A column that varies over snapshots is written
-    once as a shared data series instead (see shared_time_weight_params and time_weight_series).
+    A column constant over snapshots is written as a static column. A varying one is shared by every
+    component, so it is written once as a shared data series: its static column only holds the first value
+    (every registered parameter must exist as a static column) and the returned mapping
+    {component_type: {param: shared series key}} tells the register to reference the shared series.
     """
     weightings = pypsa_network.snapshot_weightings
+    shared: dict[str, dict[str, str]] = {}
     for component_type, params in TIME_WEIGHT_COMPONENTS.items():
         if not _has_components(pypsa_network, component_type):
             continue
         static = getattr(pypsa_network.components, component_type).static
         for param, column in params.items():
-            static[param] = float(weightings[column].iloc[0])
-
-
-def shared_time_weight_params(pypsa_network: Network) -> dict[str, dict[str, str]]:
-    """{component_type: {param: shared series key}} for the time-granularity parameters that vary over snapshots."""
-    weightings = pypsa_network.snapshot_weightings
-    shared: dict[str, dict[str, str]] = {}
-    for component_type, params in TIME_WEIGHT_COMPONENTS.items():
-        for param, column in params.items():
-            if not _is_constant(weightings[column].astype(float)):
+            values = weightings[column].astype(float)
+            static[param] = float(values.iloc[0])
+            if not _is_constant(values):
                 shared.setdefault(component_type, {})[param] = shared_series_key(column)
     return shared
 
@@ -150,25 +145,32 @@ def time_weight_series(pypsa_network: Network) -> dict[str, list[float]]:
     }
 
 
-def add_standing_efficiency(pypsa_network: Network, component_type: str) -> None:
-    """Add ``standing_efficiency = (1 - standing_loss) ** stores_weighting`` to stores or storage units.
+def write_component_frame(pypsa_network: Network, component_type: str, param: str, frame: pd.DataFrame) -> None:
+    """Store a per-component parameter given over snapshots (snapshots x static index).
 
     The static column holds the first snapshot's value; only the components whose value varies over
-    snapshots (time-varying standing loss or weighting) get a dynamic column.
+    snapshots get a dynamic column, so constant components keep a scalar in system.yml.
     """
-    if not _has_components(pypsa_network, component_type):
-        return
     component = getattr(pypsa_network.components, component_type)
     static = component.static
-    standing_loss = pypsa_network.get_switchable_as_dense(_PYPSA_CLASS[component_type], "standing_loss")
-    hours = pypsa_network.snapshot_weightings["stores"].astype(float)
-    efficiency = (1.0 - standing_loss).pow(hours, axis=0).reindex(columns=static.index)
-    first = efficiency.iloc[0]
-    static[STANDING_EFFICIENCY] = first.to_numpy()
+    frame = frame.reindex(columns=static.index)
+    first = frame.iloc[0]
+    static[param] = first.to_numpy()
     varying = ~np.isclose(
-        efficiency.to_numpy(), first.to_numpy()[None, :], rtol=_CONSTANT_RTOL, atol=0.0, equal_nan=True
+        frame.to_numpy(), first.to_numpy()[None, :], rtol=_CONSTANT_RTOL, atol=0.0, equal_nan=True
     ).all(axis=0)
     if varying.any():
-        dynamic = efficiency.loc[:, varying]
+        dynamic = frame.loc[:, varying]
         dynamic.columns.names = static.index.names
-        component.dynamic[STANDING_EFFICIENCY] = dynamic
+        component.dynamic[param] = dynamic
+
+
+def add_standing_efficiency(pypsa_network: Network, component_type: str) -> None:
+    """Add ``standing_efficiency = (1 - standing_loss) ** stores_weighting`` to stores or storage units."""
+    if not _has_components(pypsa_network, component_type):
+        return
+    pypsa_type = {"stores": "Store", "storage_units": "StorageUnit"}[component_type]
+    standing_loss = pypsa_network.get_switchable_as_dense(pypsa_type, "standing_loss")
+    hours = pypsa_network.snapshot_weightings["stores"].astype(float)
+    efficiency = (1.0 - standing_loss).pow(hours, axis=0)
+    write_component_frame(pypsa_network, component_type, STANDING_EFFICIENCY, efficiency)

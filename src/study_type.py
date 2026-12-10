@@ -19,6 +19,7 @@ from pypsa import Network
 EXTENDABLE_CAPACITY_FLAGS: dict[str, str] = {
     "generators": "p_nom_extendable",
     "links": "p_nom_extendable",
+    "processes": "p_nom_extendable",
     "storage_units": "p_nom_extendable",
     "stores": "e_nom_extendable",
     # Not counted yet: the Benders split doesn't cover lines and transformers.
