@@ -48,6 +48,9 @@ whose options change the equations maps onto several close models; the converter
 - **Added** `line_fixed`, `transformer_fixed` — fixed capacity (`s_nom_extendable = False`) as the `s_nom` parameter,
   without a capacity variable: in a Benders decomposition, fixed branches stay out of the master. `line` and
   `transformer` are now used for continuous extendable capacities only. Results are unchanged.
+- **Added** `capacity_min` to the generator, link, storage, `line` and `transformer` models — repeats the capacity's
+  lower bound. In a Benders decomposition it keeps the capacity in a master row even without capital cost (a fixed
+  capacity, or `capital_cost = 0`), where Xpansion failed to read the master. Results are unchanged.
 - **Changed** `line`, `transformer` — continuous capacity only: the integer `n_mod` variable and the `modular` /
   `s_nom_mod` parameters are removed. The integer variable, declared on every line even when fixed to 0, turned every
   study with lines into a MIP: HiGHS then ignores an IPM setting and runs branch-and-bound on dual simplex (8 to 18
