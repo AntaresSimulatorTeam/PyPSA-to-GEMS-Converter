@@ -52,6 +52,7 @@ def _benders_entry(model: str, variable: str) -> dict[str, Any]:
         "id": f"{LIBRARY_ID}.{model}",
         "model-decomposition": {
             "variables": [{"id": variable, "location": "master-and-subproblems"}],
+            "constraints": [{"id": "capacity_min", "location": "master"}],
             "objective-contributions": [
                 {"id": "capital_objective", "location": "master"},
                 {"id": "operational_objective", "location": "subproblems"},
@@ -60,11 +61,10 @@ def _benders_entry(model: str, variable: str) -> dict[str, Any]:
     }
 
 
-def _branch_entry(model: str, variable: str, master_constraints: tuple[str, ...] = ()) -> dict[str, Any]:
-    """Lines and transformers: no operational cost; the module bounds of the modular variants in the master."""
+def _branch_entry(model: str, variable: str, master_constraints: tuple[str, ...]) -> dict[str, Any]:
+    """Lines and transformers: no operational cost."""
     decomposition: dict[str, Any] = {"variables": [{"id": variable, "location": "master-and-subproblems"}]}
-    if master_constraints:
-        decomposition["constraints"] = [{"id": c, "location": "master"} for c in master_constraints]
+    decomposition["constraints"] = [{"id": c, "location": "master"} for c in master_constraints]
     decomposition["objective-contributions"] = [{"id": "capital_objective", "location": "master"}]
     return {"id": f"{LIBRARY_ID}.{model}", "model-decomposition": decomposition}
 
@@ -89,9 +89,9 @@ BENDERS_TEMPLATE = {
         ]
     ]
     + [
-        _branch_entry("line", "s_nom_opt"),
+        _branch_entry("line", "s_nom_opt", ("capacity_min",)),
         _branch_entry("line_modular", "n_mod", ("capacity_min", "capacity_max")),
-        _branch_entry("transformer", "s_nom_opt"),
+        _branch_entry("transformer", "s_nom_opt", ("capacity_min",)),
         _branch_entry("transformer_modular", "n_mod", ("capacity_min", "capacity_max")),
     ]
     + [
