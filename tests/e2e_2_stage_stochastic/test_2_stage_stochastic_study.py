@@ -241,7 +241,6 @@ def _build_branch_expansion_network(branch: str) -> Network:
     network.add("Carrier", "AC")
     network.add("Bus", "b1", v_nom=220, carrier="AC")
     network.add("Bus", "b2", v_nom=220, carrier="AC")
-    # Extendable generators: Xpansion cannot read a master whose fixed capacities appear only in BOUNDS.
     generator: dict[str, Any] = dict(p_nom_extendable=True, p_nom_min=200, p_nom_max=500, capital_cost=1)
     network.add("Generator", "cheap", bus="b1", marginal_cost=10, **generator)
     network.add("Generator", "dear", bus="b2", marginal_cost=100, **generator)
@@ -300,3 +299,75 @@ def test_extendable_branch_gets_one_capacity_for_all_scenarios(tmp_path: Path, b
         assert solution["values"][f"{prefix}_branch.s_nom_opt"] == pytest.approx(pypsa_capacity)
     assert not [variable for variable in solution["values"] if "existing" in variable]
     assert solution["overall_cost"] == pytest.approx(_get_pypsa_total_objective(network))
+
+
+# Capacities in the Benders master with no capital cost: fixed components, and an extendable one with capital_cost 0.
+NO_CAPITAL_COST_CASES = ["generator", "link", "store", "storage_unit", "zero_capital_cost"]
+
+
+def _build_no_capital_cost_network(cases: list[str]) -> Network:
+    """An extendable generator on b1 feeds a load on b2 (scenarios "low" and "high") through a fixed line, next to
+    the components of `cases`: fixed ones (generator, link, store, storage_unit) and an extendable generator with
+    capital_cost = 0 (zero_capital_cost)."""
+    network = Network(name=f"no_capital_cost_{'_'.join(cases)}", snapshots=range(168))
+    network.add("Carrier", "AC")
+    network.add("Bus", "b1", v_nom=220, carrier="AC")
+    network.add("Bus", "b2", v_nom=220, carrier="AC")
+    network.add(
+        "Generator", "cheap", bus="b1", marginal_cost=10, p_nom_extendable=True, p_nom_max=500, capital_cost=1000
+    )
+    # Expensive backup with p_nom_min above the peak load: every subproblem stays feasible, whatever the master chooses.
+    network.add(
+        "Generator",
+        "backup",
+        bus="b2",
+        marginal_cost=1000,
+        p_nom_extendable=True,
+        p_nom_min=200,
+        p_nom_max=500,
+        capital_cost=1,
+    )
+    network.add("Line", "line12", bus0="b1", bus1="b2", x=0.1, r=0.01, s_nom=120)
+    network.add("Load", "load", bus="b2", p_set=100.0)
+    if "generator" in cases:
+        network.add("Generator", "fixed", bus="b2", marginal_cost=100, p_nom=150)
+    if "link" in cases:
+        network.add("Link", "fixed", bus0="b1", bus1="b2", p_nom=30, efficiency=0.9, marginal_cost=1)
+    if "store" in cases:
+        network.add("Store", "fixed", bus="b2", e_nom=100, e_cyclic=True, marginal_cost=0.5)
+    if "storage_unit" in cases:
+        network.add("StorageUnit", "fixed", bus="b2", p_nom=30, max_hours=4, marginal_cost=0.5)
+    if "zero_capital_cost" in cases:
+        network.add(
+            "Generator", "free", bus="b2", marginal_cost=50, p_nom_extendable=True, p_nom_max=40, capital_cost=0
+        )
+    network.set_scenarios({"low": 0.5, "high": 0.5})
+    # Daily load profiles; at the peak of "high", the line alone (120 MVA) cannot supply the load.
+    profile = [h % 24 for h in range(168)]
+    network.loads_t.p_set = pd.DataFrame(
+        {("low", "load"): [60.0 + p for p in profile], ("high", "load"): [110.0 + 2 * p for p in profile]},
+        index=network.snapshots,
+    ).rename_axis(columns=["scenario", "name"])
+    return network
+
+
+@pytest.mark.parametrize("cases", [[case] for case in NO_CAPITAL_COST_CASES] + [NO_CAPITAL_COST_CASES])
+def test_capacities_without_capital_cost_in_benders_master(tmp_path: Path, cases: list[str]) -> None:
+    """Fixed capacities and extendable ones with capital_cost = 0 stay in a master row (capacity_min), so Xpansion
+    reads the master, and the result matches PyPSA."""
+    network = _build_no_capital_cost_network(cases)
+    study_dir = tmp_path / network.name
+    PyPSAStudyConverter(network, study_dir, ".tsv", solver_name="coin").to_gems_study()
+    status, condition = network.optimize(solver_name="highs", include_objective_constant=True)
+    assert (status, condition) == ("ok", "optimal")
+
+    study_root = study_dir / network.name
+    result = run_xpansion_launcher(study_root, get_antares_xpansion_launcher_bin(current_dir), logger=logger)
+    assert result.returncode == 0, (
+        f"antares-xpansion-launcher failed:\n{result.stdout[-6000:]}\n{result.stderr[-4000:]}"
+    )
+    solution = read_xpansion_out_json(study_root)["solution"]
+    assert solution["problem_status"] == "OPTIMAL"
+    assert solution["overall_cost"] == pytest.approx(_get_pypsa_total_objective(network))
+    pypsa_capacity = float(network.generators.loc[("low", "cheap"), "p_nom_opt"])
+    assert solution["values"]["generator_cheap.p_nom"] == pytest.approx(pypsa_capacity)

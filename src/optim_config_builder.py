@@ -75,9 +75,12 @@ BENDERS_CAPACITY_VARIABLES: dict[str, str] = {
 # Capacity models with no operational cost: their only objective contribution is capital_objective.
 CAPITAL_COST_ONLY_MODELS = frozenset({"line", "line_modular", "transformer", "transformer_modular"})
 
-# Constraints on master variables only (bounds of the installed modules): in the master, or Benders could
+# Constraints on master variables only, in the master. capacity_min repeats the capacity's lower bound, so the
+# capacity stays in a master row even without capital cost (a fixed capacity): Xpansion fails to read a master
+# column that appears only in BOUNDS. The bounds of the installed modules must be in the master, or Benders could
 # choose a capacity that makes the subproblems infeasible.
 BENDERS_MASTER_MODEL_CONSTRAINTS: dict[str, tuple[str, ...]] = {
+    **{model: ("capacity_min",) for model in BENDERS_CAPACITY_VARIABLES},
     "line_modular": ("capacity_min", "capacity_max"),
     "transformer_modular": ("capacity_min", "capacity_max"),
 }

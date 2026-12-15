@@ -229,6 +229,9 @@ library:
           field: value
           definition: p_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of p_nom; keeps p_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: p_nom >= p_nom_min
         - id: min_dispatch
           expression: p >=p_nom * p_min_pu
         - id: max_dispatch
@@ -343,6 +346,9 @@ library:
           field: value
           definition: p_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of p_nom; keeps p_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: p_nom >= p_nom_min
         - id: min_dispatch
           expression: p >=p_nom * p_min_pu
         - id: max_dispatch
@@ -453,6 +459,9 @@ library:
           field: value
           definition: capital_cost * s_nom_opt
       constraints:
+        - id: capacity_min
+          # Same as the bound of s_nom_opt; keeps s_nom_opt in a Benders master row (see src/optim_config_builder.py)
+          expression: s_nom_opt >= s_nom_min
         - id: upper_flow
           expression: p0 <= s_nom_opt * s_max_pu
         - id: lower_flow
@@ -664,6 +673,9 @@ library:
           field: value
           definition: s_nom_opt
       constraints:
+        - id: capacity_min
+          # Same as the bound of s_nom_opt; keeps s_nom_opt in a Benders master row (see src/optim_config_builder.py)
+          expression: s_nom_opt >= s_nom_min
         - id: upper_flow
           expression: p0 <= s_nom_opt * s_max_pu
         - id: lower_flow
@@ -868,6 +880,9 @@ library:
           field: value
           definition: capital_cost * p_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of p_nom; keeps p_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: p_nom >= p_nom_min
         - id: p0_upper
           expression: p0 <= p_max_pu * p_nom
         - id: p0_lower
@@ -961,6 +976,9 @@ library:
           field: value
           definition: capital_cost * p_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of p_nom; keeps p_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: p_nom >= p_nom_min
         - id: p0_upper
           expression: p0 <= p_max_pu * p_nom
         - id: p0_lower
@@ -1075,6 +1093,9 @@ library:
           field: value
           definition: capital_cost * p_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of p_nom; keeps p_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: p_nom >= p_nom_min
         - id: p0_upper
           expression: p0 <= p_max_pu * p_nom
         - id: p0_lower
@@ -1195,6 +1216,9 @@ library:
           field: value
           definition: capital_cost * p_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of p_nom; keeps p_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: p_nom >= p_nom_min
         - id: p0_upper
           expression: p0 <= p_max_pu * p_nom
         - id: p0_lower
@@ -1326,6 +1350,9 @@ library:
           field: value
           definition: p_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of p_nom; keeps p_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: p_nom >= p_nom_min
         - id: p_store_upper
           expression: p_store <= -p_min_pu * p_nom
         - id: p_dispatch_upper
@@ -1447,6 +1474,9 @@ library:
           field: value
           definition: p_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of p_nom; keeps p_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: p_nom >= p_nom_min
         - id: p_store_upper
           expression: p_store <= -p_min_pu * p_nom
         - id: p_dispatch_upper
@@ -1547,6 +1577,9 @@ library:
           field: value
           definition: e_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of e_nom; keeps e_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: e_nom >= e_nom_min
         - id: e_upper
           expression: e <= e_max_pu * e_nom
         - id: e_lower
@@ -1646,6 +1679,9 @@ library:
           field: value
           definition: e_nom
       constraints:
+        - id: capacity_min
+          # Same as the bound of e_nom; keeps e_nom in a Benders master row (see src/optim_config_builder.py)
+          expression: e_nom >= e_nom_min
         - id: e_upper
           expression: e <= e_max_pu * e_nom
         - id: e_lower
