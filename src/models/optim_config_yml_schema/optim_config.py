@@ -9,9 +9,11 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # This file is part of the Antares project.
-"""Schema of the antares-modeler 10.2 optim-config.yml.
+"""Schema of optim-config.yml.
 
 See https://gems-energy.readthedocs.io/en/latest/3_User_Guide/3_GEMS_File_Structure/6_solver_optimization/
+
+The resolution is always written as ``resolution: {mode, block-length}``, the format of the GEMS language.
 """
 
 from enum import Enum
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import Field
+from pydantic import Field, PositiveInt, model_validator
 
 from ..modified_base_model import ModifiedBaseModel
 
@@ -72,8 +74,20 @@ class ScenarioScope(ModifiedBaseModel):
     exclude: list[str] | None = None
 
 
+class Resolution(ModifiedBaseModel):
+    mode: ResolutionMode
+    # Number of time steps per subproblem. Required in sequential mode.
+    block_length: PositiveInt | None = None
+
+    @model_validator(mode="after")
+    def _block_length_required_in_sequential_mode(self) -> "Resolution":
+        if self.mode is ResolutionMode.SEQUENTIAL_SUBPROBLEMS and self.block_length is None:
+            raise ValueError("block-length is required for sequential-subproblems")
+        return self
+
+
 class OptimConfig(ModifiedBaseModel):
-    resolution_mode: ResolutionMode
+    resolution: Resolution
     # Always written, even empty: antares-modeler requires the key in a non-empty optim-config.yml.
     models: list[ModelConfig] = Field(default_factory=list)
     scenario_scope: ScenarioScope | None = None

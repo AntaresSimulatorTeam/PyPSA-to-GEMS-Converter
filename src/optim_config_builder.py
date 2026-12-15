@@ -11,9 +11,10 @@
 # This file is part of the Antares project.
 """Build optim-config.yml from the study type and the models a study uses.
 
-The resolution mode comes from the study type. Per-model settings come from rules: each rule looks at the
+The resolution mode comes from the study type and is always written as a ``resolution`` block, the format of the
+GEMS language, Benders studies included. Per-model settings come from rules: each rule looks at the
 study and returns ModelConfig entries; entries for the same model are merged, and conflicting values raise.
-A new study feature (scenario scope, non-cyclic storage, ...) adds a rule or a resolution-mode entry.
+A new study feature (scenario scope, non-cyclic storage, ...) adds a rule or a resolution mode.
 """
 
 from collections.abc import Callable, Iterable
@@ -29,6 +30,7 @@ from src.models.optim_config_yml_schema import (
     OutOfBoundsConstraint,
     OutOfBoundsMode,
     OutOfBoundsProcessing,
+    Resolution,
     ResolutionMode,
 )
 from src.study_type import StudyType
@@ -169,14 +171,23 @@ def _first_time_step_drop_rule(context: StudyContext) -> list[ModelConfig]:
 MODEL_CONFIG_RULES: tuple[ModelConfigRule, ...] = (_benders_decomposition_rule, _first_time_step_drop_rule)
 
 
+def _resolution_config(mode: ResolutionMode, n_timesteps: int) -> OptimConfig:
+    """OptimConfig with no model settings yet. A single block over the whole horizon solves the same problem as
+    PyPSA's single optimisation."""
+    if mode is ResolutionMode.BENDERS_DECOMPOSITION:
+        return OptimConfig(resolution=Resolution(mode=mode))
+    return OptimConfig(resolution=Resolution(mode=mode, block_length=n_timesteps))
+
+
 def build_optim_config(
     study_type: StudyType,
     library_id: str,
     used_model_ids: Iterable[str],
+    n_timesteps: int,
     rules: Iterable[ModelConfigRule] = MODEL_CONFIG_RULES,
 ) -> OptimConfig:
     context = StudyContext(study_type, library_id, frozenset(used_model_ids))
-    optim_config = OptimConfig(resolution_mode=_RESOLUTION_MODES[study_type])
+    optim_config = _resolution_config(_RESOLUTION_MODES[study_type], n_timesteps)
     for rule in rules:
         for model_config in rule(context):
             add_model_config(optim_config, model_config)
@@ -189,7 +200,7 @@ def build_hybrid_optim_config(library_id: str, used_model_ids: Iterable[str]) ->
     antares-solver's hybrid loader refuses sequential-subproblems as soon as a model has a
     scenario-independent variable, which every capacity model has (see src/antares_hybrid_writer.py).
     """
-    optim_config = OptimConfig(resolution_mode=ResolutionMode.BENDERS_DECOMPOSITION)
+    optim_config = OptimConfig(resolution=Resolution(mode=ResolutionMode.BENDERS_DECOMPOSITION))
     for model_config in benders_capacity_configs(library_id) + first_time_step_drop_configs(library_id, used_model_ids):
         add_model_config(optim_config, model_config)
     return optim_config

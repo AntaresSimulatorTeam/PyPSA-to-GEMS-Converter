@@ -38,7 +38,7 @@ This writer builds a "hybrid" study to get the best of both, validated end-to-en
    number of scenarios declared by the GEMS/PyPSA study, so Antares' own MC-year loop
    lines up with the GEMS scenario axis.
 4. Write the optim-config.yml given by the converter (``build_hybrid_optim_config`` in
-   src/optim_config_builder.py). Its ``resolution-mode: benders-decomposition`` is
+   src/optim_config_builder.py). Its ``resolution: {mode: benders-decomposition}`` is
    required by antares-solver's hybrid loader for ANY model with an investment-style
    variable -- even non-extendable (p_nom_extendable=False) generators have p_nom as a
    scenario-independent variable -- so this applies to multi-scenario operational

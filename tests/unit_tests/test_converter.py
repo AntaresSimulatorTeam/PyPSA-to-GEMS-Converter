@@ -63,7 +63,10 @@ def test_converter_deterministic_study() -> None:
 
     # Operational study: sequential-subproblems optim-config.yml (Benders / Xpansion only for extendable capacity).
     optim_config = Path("tmp") / "test_one" / "systems" / "input" / "optim-config.yml"
-    assert "resolution-mode: sequential-subproblems" in optim_config.read_text(encoding="utf-8")
+    assert yaml.safe_load(optim_config.read_text(encoding="utf-8"))["resolution"] == {
+        "mode": "sequential-subproblems",
+        "block-length": 10,
+    }
 
     network.set_scenarios({"low": 0.5, "high": 0.5})
     PyPSAStudyConverter(network, Path("tmp") / "test_two", "csv").to_gems_study()
@@ -72,7 +75,10 @@ def test_converter_deterministic_study() -> None:
     # Multi-scenario but no extendable capacity -> non-investment study: sequential-subproblems optim-config.yml.
     # Hybrid Antares study is skipped when the horizon is not a multiple of 168 hours.
     optim_config = Path("tmp") / "test_two" / "systems" / "input" / "optim-config.yml"
-    assert "resolution-mode: sequential-subproblems" in optim_config.read_text(encoding="utf-8")
+    assert yaml.safe_load(optim_config.read_text(encoding="utf-8"))["resolution"] == {
+        "mode": "sequential-subproblems",
+        "block-length": 10,
+    }
     assert not (Path("tmp") / "test_two" / "Simple_Network").is_dir()
 
 
@@ -123,7 +129,7 @@ def test_converter_single_scenario_investment_study_is_solved_by_antares_modeler
 
     optim_config = study_dir / "systems" / "input" / "optim-config.yml"
     assert yaml.safe_load(optim_config.read_text(encoding="utf-8")) == {
-        "resolution-mode": "sequential-subproblems",
+        "resolution": {"mode": "sequential-subproblems", "block-length": 168},
         "models": [],
     }
     # 168 snapshots: before, a hybrid study and Antares-Xpansion inputs were written too.
