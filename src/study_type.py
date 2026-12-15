@@ -22,9 +22,8 @@ EXTENDABLE_CAPACITY_FLAGS: dict[str, str] = {
     "processes": "p_nom_extendable",
     "storage_units": "p_nom_extendable",
     "stores": "e_nom_extendable",
-    # Not counted yet: the Benders split doesn't cover lines and transformers.
-    # "lines": "s_nom_extendable",
-    # "transformers": "s_nom_extendable",
+    "lines": "s_nom_extendable",
+    "transformers": "s_nom_extendable",
 }
 
 

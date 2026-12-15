@@ -367,18 +367,6 @@ def _network_findings(network: Network) -> list[str]:
                 f"{_quote(names)}"
             )
 
-    if network.has_scenarios and len(network.scenarios) > 1:
-        for component_type in ("lines", "transformers"):
-            df = getattr(network.components, component_type).static
-            if len(df) > 0:
-                extendable = df[_EXTENDABLE_FLAGS[component_type]].astype(bool).to_numpy()
-                if extendable.any():
-                    names = {_component_name(k) for k in df.index[extendable]}
-                    findings.append(
-                        f"{_LABELS[component_type]} with s_nom_extendable in a multi-scenario network "
-                        f"(the Benders decomposition has no line capacity in the master): {_quote(names)}"
-                    )
-
     if network.has_risk_preference:
         findings.append("a risk preference (CVaR objective needs cross-scenario operators)")
     return findings

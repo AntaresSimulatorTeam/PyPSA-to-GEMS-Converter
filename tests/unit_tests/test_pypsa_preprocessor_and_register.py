@@ -209,16 +209,16 @@ def test_line_register(line_network: Network) -> None:
     PyPSAPreprocessor(line_network).network_preprocessing()
     components, _ = PyPSARegister(line_network).register()
 
-    assert "lines:line" in components
-    line_data = components["lines:line"]
-    assert line_data.gems_model_id == "line"
-    assert "x_pu" in line_data.pypsa_params_to_gems_params
-    assert line_data.pypsa_params_to_gems_params["x_pu"] == "x"
+    # line1 has a fixed capacity: s_nom is a parameter of line_fixed, without a capacity variable or capital cost.
+    assert "lines:line_fixed" in components
+    line_data = components["lines:line_fixed"]
+    assert line_data.gems_model_id == "line_fixed"
+    assert line_data.pypsa_params_to_gems_params == {"x_pu": "x", "s_nom_max": "s_nom", "s_max_pu": "s_max_pu"}
     assert "bus0" in line_data.pypsa_params_to_gems_connections
     assert "bus1" in line_data.pypsa_params_to_gems_connections
     assert line_data.pypsa_params_to_gems_connections["bus0"] == ("bus0_p_port", "p_balance_port")
     assert line_data.pypsa_params_to_gems_connections["bus1"] == ("bus1_p_port", "p_balance_port")
-    assert "s_nom_mod" not in line_data.pypsa_params_to_gems_params
+    assert "lines:line" not in components
     assert "lines:line_modular" not in components
 
 
@@ -236,7 +236,7 @@ def test_modular_branches_use_the_modular_variants(line_network: Network) -> Non
 
     branches = {name: model for name, model in register.component_models.items() if not name.startswith("bus")}
     assert branches == {
-        "line_line1": "line",
+        "line_line1": "line_fixed",
         "line_line3": "line",
         "line_line2": "line_modular",
         "transformer_trafo1": "transformer_modular",
@@ -282,10 +282,13 @@ def test_transformer_register(transformer_network: Network) -> None:
     PyPSAPreprocessor(transformer_network).network_preprocessing()
     components, _ = PyPSARegister(transformer_network).register()
 
-    assert "transformers:transformer" in components
-    trafo_data = components["transformers:transformer"]
-    assert trafo_data.gems_model_id == "transformer"
-    assert "x_pu_eff" in trafo_data.pypsa_params_to_gems_params
-    assert trafo_data.pypsa_params_to_gems_params["x_pu_eff"] == "x_pu_eff"
+    assert "transformers:transformer_fixed" in components
+    trafo_data = components["transformers:transformer_fixed"]
+    assert trafo_data.gems_model_id == "transformer_fixed"
+    assert trafo_data.pypsa_params_to_gems_params == {
+        "x_pu_eff": "x_pu_eff",
+        "s_nom_max": "s_nom",
+        "s_max_pu": "s_max_pu",
+    }
     assert trafo_data.pypsa_params_to_gems_connections["bus0"] == ("bus0_p_port", "p_balance_port")
     assert trafo_data.pypsa_params_to_gems_connections["bus1"] == ("bus1_p_port", "p_balance_port")
