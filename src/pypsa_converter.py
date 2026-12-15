@@ -120,7 +120,11 @@ class PyPSAStudyConverter:
 
         optim-config.yml (required by antares-modeler >= 10.2) is built by src/optim_config_builder.py.
         """
-        gems_study_writer.write_optim_config_yml(build_optim_config(self.study_type, self.pypsalib_id, used_model_ids))
+        gems_study_writer.write_optim_config_yml(
+            build_optim_config(
+                self.study_type, self.pypsalib_id, used_model_ids, n_timesteps=len(self.pypsa_network.snapshots)
+            )
+        )
         if not self.study_type.is_multi_scenario:
             return
 

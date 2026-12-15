@@ -19,6 +19,7 @@ from .optim_config import (
     OutOfBoundsConstraint,
     OutOfBoundsMode,
     OutOfBoundsProcessing,
+    Resolution,
     ResolutionMode,
     ScenarioScope,
 )

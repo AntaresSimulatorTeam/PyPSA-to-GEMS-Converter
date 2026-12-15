@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 import yaml
+from gems_craft.optim_config.parsing import load_optim_config
 from pypsa import Network
 
 from src.models.optim_config_yml_schema import (
@@ -26,6 +27,7 @@ from src.models.optim_config_yml_schema import (
     OutOfBoundsConstraint,
     OutOfBoundsMode,
     OutOfBoundsProcessing,
+    Resolution,
     ResolutionMode,
     ScenarioScope,
 )
@@ -38,6 +40,7 @@ from src.optim_config_builder import (
     build_hybrid_optim_config,
     build_optim_config,
 )
+from src.pypsa_converter import PyPSAStudyConverter
 from src.study_type import StudyType, classify_study
 
 LIBRARY_ID = "pypsa_models"
@@ -114,9 +117,13 @@ def _decomposition(variable: str, location: Location) -> ModelConfig:
 # --- schema ---
 
 
+N_TIMESTEPS = 24
+SEQUENTIAL_RESOLUTION = {"mode": "sequential-subproblems", "block-length": N_TIMESTEPS}
+
+
 def test_schema_writes_kebab_case_keys_and_leaves_unset_fields_out(tmp_path: Path) -> None:
     optim_config = OptimConfig(
-        resolution_mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+        resolution=Resolution(mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS, block_length=N_TIMESTEPS),
         models=[
             ModelConfig(
                 id=f"{LIBRARY_ID}.store",
@@ -130,7 +137,7 @@ def test_schema_writes_kebab_case_keys_and_leaves_unset_fields_out(tmp_path: Pat
     optim_config.to_yml(tmp_path / "optim-config.yml")
 
     assert yaml.safe_load((tmp_path / "optim-config.yml").read_text(encoding="utf-8")) == {
-        "resolution-mode": "sequential-subproblems",
+        "resolution": SEQUENTIAL_RESOLUTION,
         "models": [
             {
                 "id": f"{LIBRARY_ID}.store",
@@ -142,10 +149,37 @@ def test_schema_writes_kebab_case_keys_and_leaves_unset_fields_out(tmp_path: Pat
 
 
 def test_schema_always_writes_models() -> None:
-    assert OptimConfig(resolution_mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS).to_dict() == {
-        "resolution-mode": "sequential-subproblems",
+    assert OptimConfig(resolution_mode=ResolutionMode.BENDERS_DECOMPOSITION).to_dict() == {
+        "resolution-mode": "benders-decomposition",
         "models": [],
     }
+
+
+def test_schema_requires_block_length_in_sequential_mode() -> None:
+    with pytest.raises(ValueError, match="block-length is required"):
+        Resolution(mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS)
+
+
+def test_schema_leaves_block_length_out_in_benders_mode() -> None:
+    assert OptimConfig(resolution=Resolution(mode=ResolutionMode.BENDERS_DECOMPOSITION)).to_dict() == {
+        "resolution": {"mode": "benders-decomposition"},
+        "models": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "spellings",
+    [
+        {},
+        {
+            "resolution": Resolution(mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS, block_length=1),
+            "resolution_mode": ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
+        },
+    ],
+)
+def test_schema_requires_exactly_one_resolution_spelling(spellings: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="exactly one of resolution and resolution-mode"):
+        OptimConfig(**spellings)
 
 
 def test_add_model_config_merges_settings_of_the_same_model() -> None:
@@ -190,14 +224,14 @@ def test_add_model_config_rejects_conflicting_settings() -> None:
     ],
 )
 def test_builder_sequential_subproblems(study_type: StudyType) -> None:
-    assert build_optim_config(study_type, LIBRARY_ID, USED_MODEL_IDS).to_dict() == {
-        "resolution-mode": "sequential-subproblems",
+    assert build_optim_config(study_type, LIBRARY_ID, USED_MODEL_IDS, N_TIMESTEPS).to_dict() == {
+        "resolution": SEQUENTIAL_RESOLUTION,
         "models": [],
     }
 
 
 def test_builder_multi_scenario_investment_reproduces_the_benders_template() -> None:
-    optim_config = build_optim_config(StudyType.INVESTMENT_MULTI_SCENARIO, LIBRARY_ID, USED_MODEL_IDS)
+    optim_config = build_optim_config(StudyType.INVESTMENT_MULTI_SCENARIO, LIBRARY_ID, USED_MODEL_IDS, N_TIMESTEPS)
     assert optim_config.to_dict() == BENDERS_TEMPLATE
 
 
@@ -208,7 +242,7 @@ def test_hybrid_optim_config_is_the_benders_template() -> None:
 @pytest.mark.parametrize("study_type", list(StudyType))
 def test_builder_drops_wrapped_constraints_of_the_used_models_only(study_type: StudyType) -> None:
     used = USED_MODEL_IDS | {f"{LIBRARY_ID}.store_non_cyclic"}
-    models = {m["id"]: m for m in build_optim_config(study_type, LIBRARY_ID, used).to_dict()["models"]}
+    models = {m["id"]: m for m in build_optim_config(study_type, LIBRARY_ID, used, N_TIMESTEPS).to_dict()["models"]}
     assert models[f"{LIBRARY_ID}.store_non_cyclic"]["out-of-bounds-processing"] == {
         "constraints": [{"id": "energy_balance", "mode": "drop"}]
     }
@@ -227,7 +261,7 @@ def test_builder_applies_extra_rules() -> None:
         ]
 
     optim_config = build_optim_config(
-        StudyType.OPERATIONAL_SINGLE_SCENARIO, LIBRARY_ID, USED_MODEL_IDS, rules=[drop_rule]
+        StudyType.OPERATIONAL_SINGLE_SCENARIO, LIBRARY_ID, USED_MODEL_IDS, N_TIMESTEPS, rules=[drop_rule]
     )
     assert optim_config.to_dict()["models"] == [
         {
@@ -290,3 +324,27 @@ def _network(extendable: str | None, n_scenarios: int) -> Network:
 )
 def test_classify_study(extendable: str | None, n_scenarios: int, expected: StudyType) -> None:
     assert classify_study(_network(extendable, n_scenarios), n_scenarios) is expected
+
+
+# --- GemsPy compatibility ---
+
+
+@pytest.mark.parametrize(
+    ("extendable", "n_scenarios"),
+    [(None, 1), ("generators", 1), (None, 2)],
+    ids=["operational_single_scenario", "investment_single_scenario", "operational_multi_scenario"],
+)
+def test_gemspy_loads_the_written_optim_config(extendable: str | None, n_scenarios: int, tmp_path: Path) -> None:
+    """GemsPy forbids unknown keys: it must load the optim-config.yml of every study type it solves."""
+    network = _network(extendable, n_scenarios)
+    network.add("Store", "store", bus="a", e_nom=10, e_cyclic=False)
+    PyPSAStudyConverter(network, tmp_path, ".tsv").to_gems_study()
+
+    gemspy_config = load_optim_config(tmp_path / "systems" / "input" / "optim-config.yml")
+
+    assert gemspy_config is not None
+    assert gemspy_config.resolution.mode.value == "sequential-subproblems"
+    assert gemspy_config.resolution.block_length == len(network.snapshots)
+    assert [(m.id, [c.id for c in m.out_of_bounds_processing.constraints]) for m in gemspy_config.models] == [
+        (f"{LIBRARY_ID}.store_non_cyclic", ["energy_balance"])
+    ]
