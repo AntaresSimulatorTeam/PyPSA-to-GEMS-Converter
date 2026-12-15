@@ -27,6 +27,7 @@ from src.models.optim_config_yml_schema import (
     ModelDecomposition,
     OptimConfig,
     OutOfBoundsConstraint,
+    OutOfBoundsMode,
     OutOfBoundsProcessing,
     ResolutionMode,
 )
@@ -54,30 +55,86 @@ _RESOLUTION_MODES: dict[StudyType, ResolutionMode] = {
 }
 
 # Capacity variable of each model of pypsa_models.yml that a Benders master decides.
-# Lines and transformers are left out: their extendable capacity doesn't make a study an investment study yet.
 BENDERS_CAPACITY_VARIABLES: dict[str, str] = {
     "generator": "p_nom",
+    "generator_ramp": "p_nom",
     "link": "p_nom",
+    "link_ramp": "p_nom",
+    "link_multiport": "p_nom",
+    "link_multiport_ramp": "p_nom",
     "storage_unit": "p_nom",
+    "storage_unit_non_cyclic": "p_nom",
     "store": "e_nom",
+    "store_non_cyclic": "e_nom",
+    "line": "s_nom_opt",
+    "line_modular": "n_mod",
+    "transformer": "s_nom_opt",
+    "transformer_modular": "n_mod",
+}
+
+# Capacity models with no operational cost: their only objective contribution is capital_objective.
+CAPITAL_COST_ONLY_MODELS = frozenset({"line", "line_modular", "transformer", "transformer_modular"})
+
+# Constraints on master variables only, in the master. capacity_min repeats the capacity's lower bound, so the
+# capacity stays in a master row even without capital cost (a fixed capacity): Xpansion fails to read a master
+# column that appears only in BOUNDS. The bounds of the installed modules must be in the master, or Benders could
+# choose a capacity that makes the subproblems infeasible.
+BENDERS_MASTER_MODEL_CONSTRAINTS: dict[str, tuple[str, ...]] = {
+    **{model: ("capacity_min",) for model in BENDERS_CAPACITY_VARIABLES},
+    "line_modular": ("capacity_min", "capacity_max"),
+    "transformer_modular": ("capacity_min", "capacity_max"),
+}
+
+# Global constraints on capacities only: their constraint holds master variables only.
+BENDERS_MASTER_CONSTRAINT_MODELS = (
+    "global_constraint_capacity_max",
+    "global_constraint_capacity_eq",
+    "global_constraint_capacity_min",
+)
+
+# Constraints on the previous time step that PyPSA does not wrap around the horizon (ramp limits, non-cyclic
+# storage balances): dropped at the first time step, whatever the resolution mode.
+FIRST_TIME_STEP_DROPPED_CONSTRAINTS: dict[str, tuple[str, ...]] = {
+    "generator_ramp": ("ramp_up", "ramp_down"),
+    "link_ramp": ("ramp_up", "ramp_down"),
+    "link_multiport_ramp": ("ramp_up", "ramp_down"),
+    "storage_unit_non_cyclic": ("state_of_charge_balance",),
+    "store_non_cyclic": ("energy_balance",),
 }
 
 
 def benders_capacity_configs(library_id: str) -> list[ModelConfig]:
     """Benders split of each capacity model: capacity in master and subproblems, capital cost in master."""
-    return [
+    capacity_configs = [
         ModelConfig(
             id=f"{library_id}.{model}",
             model_decomposition=ModelDecomposition(
                 variables=[DecompositionEntry(id=variable, location=Location.MASTER_AND_SUBPROBLEMS)],
-                objective_contributions=[
-                    DecompositionEntry(id="capital_objective", location=Location.MASTER),
-                    DecompositionEntry(id="operational_objective", location=Location.SUBPROBLEMS),
-                ],
+                constraints=[
+                    DecompositionEntry(id=constraint, location=Location.MASTER)
+                    for constraint in BENDERS_MASTER_MODEL_CONSTRAINTS.get(model, ())
+                ]
+                or None,
+                objective_contributions=[DecompositionEntry(id="capital_objective", location=Location.MASTER)]
+                + (
+                    []
+                    if model in CAPITAL_COST_ONLY_MODELS
+                    else [DecompositionEntry(id="operational_objective", location=Location.SUBPROBLEMS)]
+                ),
             ),
         )
         for model, variable in BENDERS_CAPACITY_VARIABLES.items()
     ]
+    master_constraint_configs = [
+        ModelConfig(
+            id=f"{library_id}.{model}",
+            model_decomposition=ModelDecomposition(
+                binding_constraints=[DecompositionEntry(id="constraint_expression", location=Location.MASTER)]
+            ),
+        )
+        for model in BENDERS_MASTER_CONSTRAINT_MODELS
+    ]
+    return capacity_configs + master_constraint_configs
 
 
 def _benders_decomposition_rule(context: StudyContext) -> list[ModelConfig]:
@@ -86,7 +143,30 @@ def _benders_decomposition_rule(context: StudyContext) -> list[ModelConfig]:
     return benders_capacity_configs(context.library_id)
 
 
-MODEL_CONFIG_RULES: tuple[ModelConfigRule, ...] = (_benders_decomposition_rule,)
+def first_time_step_drop_configs(library_id: str, used_model_ids: Iterable[str]) -> list[ModelConfig]:
+    """Drop the previous-time-step constraints of FIRST_TIME_STEP_DROPPED_CONSTRAINTS at the first time step.
+
+    The empty model-decomposition is required: antares-modeler 10.2 rejects a listed model without the key.
+    """
+    used = set(used_model_ids)
+    return [
+        ModelConfig(
+            id=f"{library_id}.{model}",
+            model_decomposition=ModelDecomposition(),
+            out_of_bounds_processing=OutOfBoundsProcessing(
+                constraints=[OutOfBoundsConstraint(id=c, mode=OutOfBoundsMode.DROP) for c in constraints]
+            ),
+        )
+        for model, constraints in FIRST_TIME_STEP_DROPPED_CONSTRAINTS.items()
+        if f"{library_id}.{model}" in used
+    ]
+
+
+def _first_time_step_drop_rule(context: StudyContext) -> list[ModelConfig]:
+    return first_time_step_drop_configs(context.library_id, context.used_model_ids)
+
+
+MODEL_CONFIG_RULES: tuple[ModelConfigRule, ...] = (_benders_decomposition_rule, _first_time_step_drop_rule)
 
 
 def build_optim_config(
@@ -103,14 +183,14 @@ def build_optim_config(
     return optim_config
 
 
-def build_hybrid_optim_config(library_id: str) -> OptimConfig:
+def build_hybrid_optim_config(library_id: str, used_model_ids: Iterable[str]) -> OptimConfig:
     """optim-config.yml of the hybrid Antares study, whatever the study type.
 
     antares-solver's hybrid loader refuses sequential-subproblems as soon as a model has a
     scenario-independent variable, which every capacity model has (see src/antares_hybrid_writer.py).
     """
     optim_config = OptimConfig(resolution_mode=ResolutionMode.BENDERS_DECOMPOSITION)
-    for model_config in benders_capacity_configs(library_id):
+    for model_config in benders_capacity_configs(library_id) + first_time_step_drop_configs(library_id, used_model_ids):
         add_model_config(optim_config, model_config)
     return optim_config
 
@@ -124,7 +204,7 @@ def add_model_config(optim_config: OptimConfig, model_config: ModelConfig) -> No
     if model_config.model_decomposition is not None:
         if existing.model_decomposition is None:
             existing.model_decomposition = ModelDecomposition()
-        for section in ("variables", "constraints", "objective_contributions"):
+        for section in ("variables", "constraints", "binding_constraints", "objective_contributions"):
             merged = _merge_by_id(
                 getattr(existing.model_decomposition, section),
                 getattr(model_config.model_decomposition, section),
