@@ -13,9 +13,7 @@
 
 See https://gems-energy.readthedocs.io/en/latest/3_User_Guide/3_GEMS_File_Structure/6_solver_optimization/
 
-The resolution is always written as ``resolution: {mode, block-length}``, the format of the GEMS language
-(and GemsPy). The legacy ``resolution-mode`` key is not written any more: antares-solver and antares-modeler
-10.2 still read only that key, and will be adapted to the GEMS language later on.
+The resolution is always written as ``resolution: {mode, block-length}``, the format of the GEMS language.
 """
 
 from enum import Enum
@@ -78,7 +76,7 @@ class ScenarioScope(ModifiedBaseModel):
 
 class Resolution(ModifiedBaseModel):
     mode: ResolutionMode
-    # Number of time steps per subproblem. Required by GemsPy in sequential mode.
+    # Number of time steps per subproblem. Required in sequential mode.
     block_length: PositiveInt | None = None
 
     @model_validator(mode="after")

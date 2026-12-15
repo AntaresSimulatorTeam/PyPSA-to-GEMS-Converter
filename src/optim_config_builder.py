@@ -12,7 +12,7 @@
 """Build optim-config.yml from the study type and the models a study uses.
 
 The resolution mode comes from the study type and is always written as a ``resolution`` block, the format of the
-GEMS language, Benders studies included (see src/models/optim_config_yml_schema/optim_config.py). Per-model settings come from rules: each rule looks at the
+GEMS language, Benders studies included. Per-model settings come from rules: each rule looks at the
 study and returns ModelConfig entries; entries for the same model are merged, and conflicting values raise.
 A new study feature (scenario scope, non-cyclic storage, ...) adds a rule or a resolution mode.
 """
