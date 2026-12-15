@@ -13,12 +13,9 @@
 
 See https://gems-energy.readthedocs.io/en/latest/3_User_Guide/3_GEMS_File_Structure/6_solver_optimization/
 
-The resolution mode has two spellings:
-
-- ``resolution: {mode, block-length}``: the block that GemsPy (gems_craft) requires; it rejects ``resolution-mode``.
-  antares-modeler 10.2 reads the rest of the file but ignores this block and falls back to sequential-subproblems.
-- ``resolution-mode``: the legacy key, the only one antares-modeler and antares-solver 10.2 read. Benders studies
-  keep it: antares-solver's hybrid loader needs ``benders-decomposition``, and GemsPy does not solve them.
+The resolution is always written as ``resolution: {mode, block-length}``, the format of the GEMS language
+(and GemsPy). The legacy ``resolution-mode`` key is not written any more: antares-solver and antares-modeler
+10.2 still read only that key, and will be adapted to the GEMS language later on.
 """
 
 from enum import Enum
@@ -92,18 +89,10 @@ class Resolution(ModifiedBaseModel):
 
 
 class OptimConfig(ModifiedBaseModel):
-    # Exactly one of the two resolution spellings (see the module docstring).
-    resolution: Resolution | None = None
-    resolution_mode: ResolutionMode | None = None
+    resolution: Resolution
     # Always written, even empty: antares-modeler requires the key in a non-empty optim-config.yml.
     models: list[ModelConfig] = Field(default_factory=list)
     scenario_scope: ScenarioScope | None = None
-
-    @model_validator(mode="after")
-    def _one_resolution_spelling(self) -> "OptimConfig":
-        if (self.resolution is None) == (self.resolution_mode is None):
-            raise ValueError("Set exactly one of resolution and resolution-mode")
-        return self
 
     def to_dict(self) -> dict[str, Any]:
         """Kebab-case keys; unset optional fields are left out."""

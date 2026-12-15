@@ -278,7 +278,7 @@ def test_benders_decomposes_the_new_models() -> None:
     used = {"pypsa_models.link_multiport", "pypsa_models.store_non_cyclic"}
     optim_config = build_optim_config(StudyType.INVESTMENT_MULTI_SCENARIO, "pypsa_models", used, N_SNAPSHOTS).to_dict()
     models = {m["id"].split(".", 1)[1]: m for m in optim_config["models"]}
-    assert optim_config["resolution-mode"] == "benders-decomposition"
+    assert optim_config["resolution"] == {"mode": "benders-decomposition"}
     assert models["link_multiport"]["model-decomposition"]["variables"] == [
         {"id": "p_nom", "location": "master-and-subproblems"}
     ]

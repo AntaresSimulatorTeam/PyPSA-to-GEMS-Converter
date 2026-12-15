@@ -75,7 +75,7 @@ def _branch_entry(model: str, variable: str, master_constraints: tuple[str, ...]
 # Benders split written whatever the models used in the study: every capacity model, plus the global
 # constraints on capacities in the master.
 BENDERS_TEMPLATE = {
-    "resolution-mode": "benders-decomposition",
+    "resolution": {"mode": "benders-decomposition"},
     "models": [
         _benders_entry(model, variable)
         for model, variable in [
@@ -148,13 +148,6 @@ def test_schema_writes_kebab_case_keys_and_leaves_unset_fields_out(tmp_path: Pat
     }
 
 
-def test_schema_always_writes_models() -> None:
-    assert OptimConfig(resolution_mode=ResolutionMode.BENDERS_DECOMPOSITION).to_dict() == {
-        "resolution-mode": "benders-decomposition",
-        "models": [],
-    }
-
-
 def test_schema_requires_block_length_in_sequential_mode() -> None:
     with pytest.raises(ValueError, match="block-length is required"):
         Resolution(mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS)
@@ -167,23 +160,8 @@ def test_schema_leaves_block_length_out_in_benders_mode() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    "spellings",
-    [
-        {},
-        {
-            "resolution": Resolution(mode=ResolutionMode.SEQUENTIAL_SUBPROBLEMS, block_length=1),
-            "resolution_mode": ResolutionMode.SEQUENTIAL_SUBPROBLEMS,
-        },
-    ],
-)
-def test_schema_requires_exactly_one_resolution_spelling(spellings: dict[str, Any]) -> None:
-    with pytest.raises(ValueError, match="exactly one of resolution and resolution-mode"):
-        OptimConfig(**spellings)
-
-
 def test_add_model_config_merges_settings_of_the_same_model() -> None:
-    optim_config = OptimConfig(resolution_mode=ResolutionMode.BENDERS_DECOMPOSITION)
+    optim_config = OptimConfig(resolution=Resolution(mode=ResolutionMode.BENDERS_DECOMPOSITION))
     add_model_config(optim_config, _decomposition("e_nom", Location.MASTER_AND_SUBPROBLEMS))
     add_model_config(optim_config, _decomposition("e_nom", Location.MASTER_AND_SUBPROBLEMS))
     add_model_config(
@@ -206,7 +184,7 @@ def test_add_model_config_merges_settings_of_the_same_model() -> None:
 
 
 def test_add_model_config_rejects_conflicting_settings() -> None:
-    optim_config = OptimConfig(resolution_mode=ResolutionMode.BENDERS_DECOMPOSITION)
+    optim_config = OptimConfig(resolution=Resolution(mode=ResolutionMode.BENDERS_DECOMPOSITION))
     add_model_config(optim_config, _decomposition("e_nom", Location.MASTER_AND_SUBPROBLEMS))
     with pytest.raises(ValueError, match="Conflicting optim-config.yml settings.*'e_nom'"):
         add_model_config(optim_config, _decomposition("e_nom", Location.SUBPROBLEMS))
